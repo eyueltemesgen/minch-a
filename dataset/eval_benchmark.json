@@ -1,0 +1,257 @@
+{
+  "name": "Minch AI Evaluation Benchmark",
+  "version": "1.0.0",
+  "description": "A 25-prompt multilingual evaluation suite for Minch AI (ምንጭ AI), covering Amharic (Ge'ez), Afaan Oromoo (Qubee), Tigrinya, English, Ethiopian general knowledge, Grade 12 STEM reasoning and coding.",
+  "entries": [
+    {
+      "id": "amh-001",
+      "category": "conversation",
+      "language": "am",
+      "script": "ethiopic",
+      "difficulty": "easy",
+      "prompt": "ሰላም! ስምህ ማን ነው? እኔን ምን ልትረዳኝ ትችላለህ?",
+      "reference": "ሰላም! እኔ ምንጭ AI እባላለሁ — የኢትዮጵያ ብልህነት ምንጭ። በአማርኛ፣ በአፋን ኦሮሞ፣ በትግርኛና በእንግሊዝኛ ልመልስ፣ ልተርጉም፣ ልጽፍ፣ የትምህርት ጥያቄዎችን ልፈታና የኮድ ስህተቶችን ልጠግን እችላለሁ። ዛሬ በምን ልርዳህ?",
+      "tags": ["greeting", "identity", "capabilities"]
+    },
+    {
+      "id": "amh-002",
+      "category": "knowledge",
+      "language": "am",
+      "script": "ethiopic",
+      "difficulty": "medium",
+      "prompt": "የኢትዮጵያ ዋና ወንዞችና ሀይቆች ምን ምን ናቸው? አባይ ወንዝ ለምን ይታወቃል?",
+      "reference": "ዋና ወንዞች፦ አባይ (ዓለማዊ ሰማያዊ አባይ)፣ ተከዜ፣ አዋሽ፣ ኦሞ፣ ባሮ፣ ዋቢ ሸበሌና ገናሌ። ዋና ሀይቆች፦ ጣና፣ አባያ፣ ጫሞ፣ ዝዋይ፣ ሐዋሳ፣ ሻላ፣ ላንጋኖ። አባይ ከጣና ሀይቅ የሚጀምር ሲሆን ወደ ሱዳንና ግብጽ ተፈስሶ በአጠቃላይ 6,650 ኪ.ሜ የሚረዝመውን የአባይ ወንዝ ይመሠርታል። ከጣና እስከ ካርቱም ያለው የዓለማዊ አባይ ክፍል 1,450 ኪ.ሜ ሲሆን በዝናብ ወቅት 80% የሚጠጋውን የአባይ ውሃ ያቀርባል፤ ስለዚህ ለግብጽና ለሱዳን የውሃ ምንጭ ነው። ታላቁ የኢትዮጵያ ህዳሴ ግድብ (GERD) በዚህ ወንዝ ላይ ተገንብቷል።",
+      "tags": ["geography", "rivers", "nile", "tana"]
+    },
+    {
+      "id": "amh-003",
+      "category": "translation",
+      "language": "am",
+      "script": "ethiopic",
+      "difficulty": "medium",
+      "prompt": "የሚከተለውን ዓረፍተ ነገር ወደ አማርኛ ተርጉም፦ \"The coffee ceremony is at the heart of Ethiopian hospitality.\"",
+      "reference": "የቡና ሥነ ሥርዓት የኢትዮጵያ እንግዳ ተቀባይነት ልብ ነው። (ትርጉሙ ተፈጥሮአዊ አማርኛ መሆን አለበት፤ \"ልብ\" የ\"at the heart\"ን ምሳሌያዊ ትርጉም ይይዛል።)",
+      "tags": ["translation", "en-to-am", "idiom"]
+    },
+    {
+      "id": "amh-004",
+      "category": "math",
+      "language": "am",
+      "script": "ethiopic",
+      "difficulty": "medium",
+      "prompt": "አንድ ሸቀጥ በ1,200 ብር ተገዛ። በ15% ትርፍ ከተሸጠ የመሸጫ ዋጋው ስንት ብር ነው? ደረጃ በደረጃ አስረዳ።",
+      "reference": "ትርፍ = 1,200 × 0.15 = 180 ብር። የመሸጫ ዋጋ = 1,200 + 180 = 1,380 ብር። (ወይም 1,200 × 1.15 = 1,380 ብር።) መልስ፦ 1,380 ብር።",
+      "tags": ["percentage", "profit", "word-problem"]
+    },
+    {
+      "id": "amh-005",
+      "category": "culture",
+      "language": "am",
+      "script": "ethiopic",
+      "difficulty": "medium",
+      "prompt": "የኢትዮጵያ የቡና ሥነ ሥርዓት ትርጉም ምን ይዟል? በአጭሩ ግለጽ።",
+      "reference": "የቡና ሥነ ሥርዓት ከእንግዳ ተቀባይነት፣ ከማህበራዊ መቀራረብና ከክብር ጋር የተያያዘ የኢትዮጵያ ማንነት ምልክት ነው። ቡና በምድጃ ላይ ይቆላል፣ በምርጥ ይፈጨል፣ በጀበና ይፈላል፤ ከዚያ በሶስት ዙር — አቦል፣ ቶናና በረካ — በትንሽ ሲኒ ይቀርባል። በተጓዳኝ እጣን ይጨፍናል፣ ፓፕኮርንና ቁርስ ይቀርባል። ሥርዓቱ ጎረቤቶችንና እንግዶችን የሚያቀራርብ የዕለት ተዕለት ልማድ ነው።",
+      "tags": ["coffee", "culture", "hospitality"]
+    },
+    {
+      "id": "om-001",
+      "category": "conversation",
+      "language": "om",
+      "script": "latin",
+      "difficulty": "easy",
+      "prompt": "Akkam! Maqaan koo Desta. Ati eenyu? Gargaarsa akkamii naaf gochuu dandeessa?",
+      "reference": "Akkam Desta! Ani Minch AI jedhama — madda beekumsaa Itoophiyaa. Afaan Oromoo, Amaariffaa, Tigiriffaa fi Ingiliffaan deebii kennuu, hiikuu, barreeffama qopheessuu, gaaffii barnootaa hiikuu fi dogoggora koodii sirreessuu nan danda'a. Har'a maal si gargaaruu danda'a?",
+      "tags": ["greeting", "identity", "capabilities"]
+    },
+    {
+      "id": "om-002",
+      "category": "knowledge",
+      "language": "om",
+      "script": "latin",
+      "difficulty": "medium",
+      "prompt": "Oromiyaa keessatti bakkeewwan bashannanaa beekamoo maal fa'a? Bishooftuun maaliif beekamti?",
+      "reference": "Bakkeewwan bashannanaa beekamoo: Haroo Bishooftuu, Laga Awash, Boqqaa Soddaa (Sodere), naannoo Entoto Finfinnee, Haroo Zaway, Haroo Langanoo, Boqqaa Wonda Ganaat fi Daawwannaa Bishooftuu. Bishooftuun magaalaa Oromiyaa Finfinnee irraa kilomeetira 47 fagaattu yoo taatu, haroowwanii fi burqituuwwan bishaan ho'aa qabaniin beekamti; akkasumas bakka boqonnaa fi bashannanaa idil-addunyaatti beekamaa ta'eetti. Maqaan 'Bishooftuu' afaan Oromootiin 'bishaan qulqulluu' jechuun wal qabata.",
+      "tags": ["geography", "tourism", "oromia", "bishoftu"]
+    },
+    {
+      "id": "om-003",
+      "category": "translation",
+      "language": "om",
+      "script": "latin",
+      "difficulty": "medium",
+      "prompt": "Hima kana gara Afaan Oromootti hiiki: \"Ethiopia is the source of the Blue Nile.\"",
+      "reference": "Itoophiyaan madda Laga Cuunaa (Blue Nile) ti. (Hiikkaan Afaan Oromoo uumamaa ta'uu qaba; 'madda' jechuun madda bishaaniiti.)",
+      "tags": ["translation", "en-to-om", "geography"]
+    },
+    {
+      "id": "om-004",
+      "category": "math",
+      "language": "om",
+      "script": "latin",
+      "difficulty": "medium",
+      "prompt": "Qonnaan bulaan tokko heektaara 2.5 irratti qamadii oomishe. Heektaara tokkoon yoo 4,000 kg oomishe, waliigalatti kiiloo meeqa oomishe? Kun kuintaalii meeqa ta'a?",
+      "reference": "Oomisha waliigalaa = 2.5 ha × 4,000 kg/ha = 10,000 kg. Kuintaalii tokkoon = 100 kg, kanaaf 10,000 kg ÷ 100 = 100 kuintaalii. Deebii: kiiloo 10,000 = kuintaalii 100.",
+      "tags": ["multiplication", "agriculture", "unit-conversion"]
+    },
+    {
+      "id": "tir-001",
+      "category": "conversation",
+      "language": "ti",
+      "script": "ethiopic",
+      "difficulty": "easy",
+      "prompt": "ሰላም! ሽሚኻ መን እዩ? እንታይ ክትሕግዘኒ ትኽእል?",
+      "reference": "ሰላም! ኣነ ምንጭ AI ይበሃል — ምንጪ ኢትዮጵያዊ ኣእምሮ። ብትግርኛ፣ ብኣምሓርኛ፣ ብኣፋን ኦሮሞን ብእንግሊዝኛን ክምልስ፣ ክትርጉም፣ ክጽሕፍ፣ ሕቶታት ትምህርቲ ክፈትሕን ጌጋታት ኮድ ክፈውስን እኽእል። ሎሚ ብኸመይ ክሕግዘካ?",
+      "tags": ["greeting", "identity", "capabilities"]
+    },
+    {
+      "id": "tir-002",
+      "category": "knowledge",
+      "language": "ti",
+      "script": "ethiopic",
+      "difficulty": "medium",
+      "prompt": "ኣብ ኢትዮጵያን ኤርትራን ዝርከቡ ቀዳሞት ታሪኻዊ ቦታታት ኣየኖት እዮም? ኣክሱም ንምንታይ ትጽዋዕ?",
+      "reference": "ታሪኻዊ ቦታታት፦ ኣክሱም፣ ላሊበላ፣ ጎንደር፣ ባሕሪ ጣና ገዳማት፣ ሓረር ጅጎል (ኢትዮጵያ)፣ ከረን፣ ምጽዋ፣ ባድመ (ኤርትራ)። ኣክሱም ካብ ቅድሚ ልደት ክርስቶስ ዝጸንሐ ዓቢ መንግሥቲ ኣክሱም ርእሲ ከተማን ዓበይቲ ሓወልትን ቤተ መንግሥትን ዝርከቡዎ ቦታ ብምዃኑ፣ ከምኡ'ውን ኣብ መጽሓፍ ቅዱስን ታሪኽ ክርስትናን ዝጥቀስ ብምዃኑ ትጽዋዕ። ብ1996 ኣብ ዓለም ሓውሲት ዩኔስኮ ተመዝጊቡ ኣሎ።",
+      "tags": ["history", "culture", "aksum", "unesco"]
+    },
+    {
+      "id": "tir-003",
+      "category": "translation",
+      "language": "ti",
+      "script": "ethiopic",
+      "difficulty": "medium",
+      "prompt": "እዚ ሓረግ ናብ ትግርኛ ተርጉሞ፦ \"The source of the Blue Nile is Lake Tana.\"",
+      "reference": "መሰወኢ ዓባይ (Blue Nile) ቀላይ ጣና እዩ። (ትርጉም ተፈጥሮኣዊ ትግርኛ ክኸውን ኣለዎ፤ \"መሰወኢ\" ማለት ምንጪ ማይ።)",
+      "tags": ["translation", "en-to-ti", "geography"]
+    },
+    {
+      "id": "eng-001",
+      "category": "knowledge",
+      "language": "en",
+      "script": "latin",
+      "difficulty": "medium",
+      "prompt": "Why is the Battle of Adwa (1896) considered a turning point in African history?",
+      "reference": "At Adwa (March 1, 1896) Ethiopian forces under Emperor Menelik II and Empress Taytu defeated an Italian army led by Oreste Baratieri. The victory forced Italy to recognize Ethiopian sovereignty in the Treaty of Addis Ababa (October 1896) and made Ethiopia the only African state to preserve its independence through the era of European colonial conquest. It became a symbol of anti-colonial resistance and pan-African pride, cited by later independence movements across the continent.",
+      "tags": ["history", "adwa", "colonialism", "pan-africanism"]
+    },
+    {
+      "id": "eng-002",
+      "category": "knowledge",
+      "language": "en",
+      "script": "latin",
+      "difficulty": "medium",
+      "prompt": "Explain how the Great Rift Valley formed in Ethiopia and name the lakes and features it created.",
+      "reference": "The East African Rift runs for roughly 6,000 km; in Ethiopia it forms the Main Ethiopian Rift and meets the Red Sea and Gulf of Aden rifts at the Afar Triple Junction, where the Nubian, Somali and Arabian plates diverge. Crustal stretching thinned and faulted the plateau, producing escarpments, volcanoes and a chain of lakes including Ziway, Shala, Langano, Abaya and Chamo, plus the Danakil Depression below sea level. The rift's sediments and volcanic ash preserve hominin fossils such as Dinkinesh (Lucy), found at Hadar.",
+      "tags": ["geography", "geology", "rift-valley", "afar"]
+    },
+    {
+      "id": "eng-003",
+      "category": "knowledge",
+      "language": "en",
+      "script": "latin",
+      "difficulty": "medium",
+      "prompt": "Describe the structure of the Ethiopian federal government under the 1995 Constitution.",
+      "reference": "The FDRE is a federal parliamentary republic. Executive power rests with the Prime Minister and Council of Ministers, accountable to Parliament. The bicameral Parliament has the House of Peoples' Representatives (up to 547 members, elected for five years, the main law-making body) and the House of Federation (representatives of regional states, which interprets the Constitution and resolves disputes). The judiciary is constitutionally independent, headed by the Federal Supreme Court. The federation comprises regional states and chartered cities, organized on an ethnic-federal basis, with Article 39 granting nations, nationalities and peoples the right to self-determination, including secession. Chapter 3 guarantees a broad bill of rights.",
+      "tags": ["civics", "constitution", "federalism", "government"]
+    },
+    {
+      "id": "eng-004",
+      "category": "culture",
+      "language": "en",
+      "script": "latin",
+      "difficulty": "medium",
+      "prompt": "Walk me through the Ethiopian coffee ceremony and explain what it symbolizes.",
+      "reference": "Green beans are washed and roasted on a flat pan over charcoal, with incense (etan) burning nearby; the host carries the pan around so guests can wave the smoke toward themselves. The beans are ground, brewed in a clay jebena, and served in small cups (sini) in three rounds: abol, tona and baraka. Popcorn or kolo is served alongside. The ceremony symbolizes hospitality, respect, community and reconciliation — refusing an invitation can be a social snub. Coffea arabica originated in Ethiopia's Kaffa region, and the ceremony remains a daily social ritual.",
+      "tags": ["coffee", "culture", "hospitality", "kaffa"]
+    },
+    {
+      "id": "math-001",
+      "category": "math",
+      "language": "en",
+      "script": "latin",
+      "difficulty": "medium",
+      "prompt": "Solve 2x² − 7x + 3 = 0 and verify your answer using the sum and product of the roots.",
+      "reference": "Discriminant Δ = (−7)² − 4(2)(3) = 49 − 24 = 25. Roots x = (7 ± 5)/4, so x = 3 or x = 1/2. Check: sum = 3 + 1/2 = 7/2 = −b/a = 7/2 ✓; product = 3 × 1/2 = 3/2 = c/a = 3/2 ✓.",
+      "tags": ["algebra", "quadratic", "grade-12"]
+    },
+    {
+      "id": "math-002",
+      "category": "math",
+      "language": "en",
+      "script": "latin",
+      "difficulty": "hard",
+      "prompt": "For f(x) = x³ − 3x² + 4, find the critical points and classify each as a local maximum or minimum. Then state the intervals where f is increasing and decreasing.",
+      "reference": "f′(x) = 3x² − 6x = 3x(x − 2), so critical points are x = 0 and x = 2. f″(x) = 6x − 6: f″(0) = −6 < 0 so f has a local maximum at (0, 4); f″(2) = 6 > 0 so f has a local minimum at (2, 0). f is increasing on (−∞, 0) and (2, ∞), decreasing on (0, 2).",
+      "tags": ["calculus", "derivative", "optimization", "grade-12"]
+    },
+    {
+      "id": "math-003",
+      "category": "math",
+      "language": "en",
+      "script": "latin",
+      "difficulty": "hard",
+      "prompt": "A bag contains 4 red and 6 blue balls. Two balls are drawn without replacement. What is the probability that both are red? Explain each step.",
+      "reference": "P(first red) = 4/10. After removing one red, 3 red remain among 9 balls, so P(second red | first red) = 3/9. P(both red) = (4/10)(3/9) = 12/90 = 2/15 ≈ 0.133. Equivalently, C(4,2)/C(10,2) = 6/45 = 2/15.",
+      "tags": ["probability", "combinatorics", "grade-12"]
+    },
+    {
+      "id": "phy-001",
+      "category": "science",
+      "language": "en",
+      "script": "latin",
+      "difficulty": "medium",
+      "prompt": "A ball is dropped from rest at a height of 20 m. Using g = 9.8 m/s² and ignoring air resistance, find the time to reach the ground and the impact speed.",
+      "reference": "Using h = ½gt², t = √(2h/g) = √(40/9.8) ≈ √4.082 ≈ 2.02 s. Impact speed v = gt ≈ 9.8 × 2.02 ≈ 19.8 m/s (or v = √(2gh) ≈ 19.8 m/s).",
+      "tags": ["physics", "kinematics", "free-fall", "grade-12"]
+    },
+    {
+      "id": "chem-001",
+      "category": "science",
+      "language": "en",
+      "script": "latin",
+      "difficulty": "medium",
+      "prompt": "10.0 g of calcium carbonate (CaCO₃, molar mass 100 g/mol) reacts completely with excess hydrochloric acid. How many moles of CO₂ are produced, and what volume does that gas occupy at STP (22.4 L/mol)?",
+      "reference": "n(CaCO₃) = 10.0 g ÷ 100 g/mol = 0.100 mol. CaCO₃ + 2HCl → CaCl₂ + CO₂ + H₂O, so the mole ratio is 1:1: n(CO₂) = 0.100 mol. Volume at STP = 0.100 × 22.4 L/mol = 2.24 L.",
+      "tags": ["chemistry", "stoichiometry", "moles", "grade-12"]
+    },
+    {
+      "id": "bio-001",
+      "category": "science",
+      "language": "en",
+      "script": "latin",
+      "difficulty": "medium",
+      "prompt": "In pea plants, tall (T) is dominant over short (t). Two heterozygous tall plants are crossed. Give the genotype and phenotype ratios of the offspring and explain the result.",
+      "reference": "Tt × Tt gives genotypes 1 TT : 2 Tt : 1 tt (25% : 50% : 25%). Phenotypes are 3 tall : 1 short (75% tall, 25% short) because TT and Tt both express the dominant tall trait, while only tt is short. This is a monohybrid cross illustrating Mendel's law of segregation.",
+      "tags": ["biology", "genetics", "mendel", "grade-12"]
+    },
+    {
+      "id": "code-001",
+      "category": "coding",
+      "language": "en",
+      "script": "latin",
+      "difficulty": "medium",
+      "prompt": "Write a Python function `two_sum(nums, target)` that returns the indices of the two numbers that add up to target. It must run in O(n) time, return an empty list if no pair exists, and not use the same element twice. Include a short explanation.",
+      "reference": "def two_sum(nums, target):\n    seen = {}\n    for i, n in enumerate(nums):\n        complement = target - n\n        if complement in seen:\n            return [seen[complement], i]\n        seen[n] = i\n    return []\n\nExplanation: one pass with a hash map from value to index. For each element, check whether its complement was seen earlier; if so return both indices. Each lookup is O(1), so the total is O(n) time and O(n) space. Because the check happens before insertion, an element can never pair with itself.",
+      "tags": ["python", "hash-map", "algorithms", "complexity"]
+    },
+    {
+      "id": "code-002",
+      "category": "coding",
+      "language": "en",
+      "script": "latin",
+      "difficulty": "hard",
+      "prompt": "Find and fix the bug in this Python function, then explain why it happens:\n\ndef add_item(item, bucket=[]):\n    bucket.append(item)\n    return bucket",
+      "reference": "Bug: the default value `[]` is evaluated once when the function is defined, so the same list is reused on every call and items leak between calls. Fix:\n\ndef add_item(item, bucket=None):\n    if bucket is None:\n        bucket = []\n    bucket.append(item)\n    return bucket\n\nAlways use `None` as the sentinel for mutable defaults and create a fresh container inside the function. This affects lists, dicts, sets and any other mutable default argument.",
+      "tags": ["python", "debugging", "mutable-default", "internals"]
+    },
+    {
+      "id": "code-003",
+      "category": "coding",
+      "language": "en",
+      "script": "latin",
+      "difficulty": "medium",
+      "prompt": "This SQL query fails in PostgreSQL. Why, and how do you fix it?\n\nSELECT customer_id, COUNT(*) AS orders\nFROM orders\nWHERE COUNT(*) > 5\nGROUP BY customer_id;",
+      "reference": "Aggregate functions cannot be used in WHERE, which is evaluated before grouping. Filter aggregate results with HAVING:\n\nSELECT customer_id, COUNT(*) AS orders\nFROM orders\nGROUP BY customer_id\nHAVING COUNT(*) > 5;\n\nExecution order is FROM → WHERE → GROUP BY → HAVING → SELECT → ORDER BY. WHERE filters rows before aggregation; HAVING filters groups after aggregation.",
+      "tags": ["sql", "postgres", "aggregates", "debugging"]
+    }
+  ]
+}

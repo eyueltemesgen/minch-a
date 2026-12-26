@@ -1,0 +1,30 @@
+{
+  "name": "minch-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minch AI (ምንጭ AI) — The Gemini of Ethiopia. Monorepo for the dataset, training pipeline, inference backend and Gemini-style web client.",
+  "license": "Apache-2.0",
+  "workspaces": [
+    "backend",
+    "clients"
+  ],
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev": "npm-run-all --parallel dev:backend dev:clients",
+    "dev:backend": "npm run dev --workspace @minch/backend",
+    "dev:clients": "npm run dev --workspace @minch/clients",
+    "build": "npm run build --workspace @minch/backend && npm run build --workspace @minch/clients",
+    "build:backend": "npm run build --workspace @minch/backend",
+    "build:clients": "npm run build --workspace @minch/clients",
+    "lint": "npm run lint --workspace @minch/backend && npm run lint --workspace @minch/clients",
+    "typecheck": "npm run typecheck --workspace @minch/backend && npm run typecheck --workspace @minch/clients",
+    "prisma:generate": "npm run prisma:generate --workspace @minch/backend",
+    "prisma:push": "npm run prisma:push --workspace @minch/backend",
+    "validate:dataset": "python3 dataset/validate_dataset.py"
+  },
+  "devDependencies": {
+    "npm-run-all2": "^8.0.4"
+  }
+}

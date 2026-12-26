@@ -1,0 +1,137 @@
+// Minch AI data model — Postgres 16 + pgvector.
+// Apply with: npm run prisma:push --workspace @minch/backend
+// Then create the ANN indexes: psql $DATABASE_URL -f prisma/sql/pgvector-indexes.sql
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pgvector(map: "vector")]
+}
+
+enum Language {
+  AUTO
+  AM
+  OM
+  TI
+  EN
+}
+
+enum MessageRole {
+  SYSTEM
+  USER
+  ASSISTANT
+  TOOL
+}
+
+enum FeedbackRating {
+  UP
+  DOWN
+}
+
+/// Anonymous visitor identified by a client-generated session id.
+model Session {
+  id           String         @id @default(uuid())
+  userAgent    String?        @db.VarChar(512)
+  language     Language       @default(AUTO)
+  telegramId   String?        @unique @db.VarChar(64)
+  createdAt    DateTime       @default(now())
+  lastSeenAt   DateTime       @updatedAt
+  conversations Conversation[]
+
+  @@index([createdAt])
+  @@map("sessions")
+}
+
+model Conversation {
+  id        String    @id @default(uuid())
+  sessionId String
+  title     String?   @db.VarChar(200)
+  model     String    @db.VarChar(120)
+  provider  String    @db.VarChar(40)
+  language  Language  @default(AUTO)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  session  Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  messages Message[]
+  feedback Feedback[]
+
+  @@index([sessionId, updatedAt(sort: Desc)])
+  @@map("conversations")
+}
+
+model Message {
+  id             String      @id @default(uuid())
+  conversationId String
+  role           MessageRole
+  content        String
+  provider       String?     @db.VarChar(40)
+  model          String?     @db.VarChar(120)
+  promptTokens   Int?
+  completionTokens Int?
+  latencyMs      Int?
+  createdAt      DateTime    @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  feedback     Feedback[]
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+/// Thumbs up/down captured for building future preference (DPO) training pairs.
+model Feedback {
+  id             String         @id @default(uuid())
+  conversationId String
+  messageId      String?
+  sessionId      String?
+  rating         FeedbackRating
+  comment        String?        @db.VarChar(2000)
+  language       Language       @default(AUTO)
+  createdAt      DateTime       @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  message      Message?     @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId])
+  @@index([rating, createdAt])
+  @@map("feedback")
+}
+
+/// Curated Ethiopian knowledge documents (history, law, agriculture, health...).
+model KnowledgeDocument {
+  id        String   @id @default(uuid())
+  title     String   @db.VarChar(300)
+  language  Language @default(AUTO)
+  source    String   @db.VarChar(300)
+  url       String?  @db.VarChar(1000)
+  summary   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  chunks KnowledgeChunk[]
+
+  @@index([language])
+  @@map("knowledge_documents")
+}
+
+/// Embedded chunks (1536-d, e.g. text-embedding-3-small) used for RAG.
+model KnowledgeChunk {
+  id         String    @id @default(uuid())
+  documentId String
+  content    String
+  embedding  Unsupported("vector(1536)")?
+  tokenCount Int?
+  metadata   Json      @default("{}")
+  createdAt  DateTime  @default(now())
+
+  document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@map("knowledge_chunks")
+}
