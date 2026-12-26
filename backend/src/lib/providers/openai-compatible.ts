@@ -131,7 +131,7 @@ async function requestChatCompletion(
         model: request.model ?? config.model,
         messages: request.messages,
         temperature: request.temperature ?? 0.7,
-        max_tokens: request.maxTokens ?? 1024,
+        max_tokens: request.maxTokens ?? 450,
         stream,
       }),
       signal: request.signal,

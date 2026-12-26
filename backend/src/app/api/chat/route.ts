@@ -38,7 +38,7 @@ const requestSchema = z.object({
   useKnowledge: z.boolean().default(false),
   stream: z.boolean().default(true),
   temperature: z.number().min(0).max(2).default(0.7),
-  maxTokens: z.number().int().min(64).max(4096).default(1024),
+  maxTokens: z.number().int().min(64).max(4096).default(450),
 });
 
 type ChatRequest = z.infer<typeof requestSchema>;

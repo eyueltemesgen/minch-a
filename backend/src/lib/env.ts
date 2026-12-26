@@ -32,7 +32,7 @@ const EnvSchema = z.object({
   TELEGRAM_ALLOWED_CHAT_IDS: optionalString,
 
   CHAT_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(1000).default(30),
-  GENERATION_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(300_000).default(60_000),
+  GENERATION_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(300_000).default(55_000),
   MINCH_ENABLE_MOCK_PROVIDER: booleanFlag,
 });
 

@@ -243,7 +243,7 @@ MINCH_INFERENCE_MODEL=minch-1
 | `TELEGRAM_WEBHOOK_SECRET` | — | Secret token validated against `X-Telegram-Bot-Api-Secret-Token`. |
 | `TELEGRAM_ALLOWED_CHAT_IDS` | — | Comma-separated chat-id allowlist; empty means anyone. |
 | `CHAT_RATE_LIMIT_PER_MINUTE` | `30` | In-memory per-IP/chat rate limit. |
-| `GENERATION_TIMEOUT_MS` | `60000` | Abort a generation that exceeds this budget. |
+| `GENERATION_TIMEOUT_MS` | `55000` | Abort a generation that exceeds this budget. Kept under Vercel Hobby's 60 s function limit. |
 | `MINCH_ENABLE_MOCK_PROVIDER` | `false` | Deterministic local provider for UI development. |
 
 Never expose these to the browser. Only `clients/.env.local` (`MINCH_BACKEND_URL`) is used by the frontend, and it is read server-side by the rewrite.
