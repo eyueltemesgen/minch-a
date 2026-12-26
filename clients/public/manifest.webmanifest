@@ -1,0 +1,17 @@
+{
+  "name": "Minch AI — ምንጭ AI",
+  "short_name": "Minch AI",
+  "description": "The Gemini of Ethiopia. Multilingual AI for Amharic, Afaan Oromoo, Tigrinya and English.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B0F17",
+  "theme_color": "#0B0F17",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

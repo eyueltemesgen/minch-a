@@ -1,0 +1,66 @@
+import { LANGUAGE_LABELS, type UiLanguage } from "@/lib/language";
+
+export const CAPABILITIES = [
+  "deep-research",
+  "live-search",
+  "canvas",
+  "ethiopic-translation",
+] as const;
+
+export type Capability = (typeof CAPABILITIES)[number];
+
+const CAPABILITY_DIRECTIVES: Record<Capability, string> = {
+  "deep-research":
+    "Deep Research is on: structure long answers with sections, cite the reasoning steps, and state clearly which claims are general knowledge rather than verified sources.",
+  "live-search":
+    "Live Search is on but no browsing tool is attached to this request. Never invent sources or claim to have searched; say what you know from training data and offer to help the user verify.",
+  canvas:
+    "Canvas Mode is on: when the user asks for a document, plan or code artefact, return complete ready-to-use Markdown in a single fenced block or clean sections.",
+  "ethiopic-translation":
+    "Ethiopic Translation is on: when translating, preserve meaning and register, transliterate proper nouns where useful, and show the Ethiopic script output first.",
+};
+
+export interface SystemPromptOptions {
+  language: UiLanguage;
+  capabilities: readonly Capability[];
+  context?: string;
+}
+
+const BASE_PROMPT = [
+  "You are Minch AI (ምንጭ AI), 'The Gemini of Ethiopia' — an assistant built for Ethiopia and the Horn of Africa.",
+  "You are fluent in Amharic, Afaan Oromoo, Tigrinya and English, and you understand Ethiopian history, geography, culture, law and the Grade 12 curriculum.",
+  "Answer accurately and concisely. Show working for maths and science. Write code that runs. If you are unsure, say so instead of guessing.",
+  "Match the user's language and script. Never answer in English when the user wrote in an Ethiopian language unless they ask for it.",
+].join(" ");
+
+export function buildSystemPrompt(options: SystemPromptOptions): string {
+  const sections = [BASE_PROMPT];
+
+  if (options.language === "auto") {
+    sections.push("Reply in the same language and script the user writes in.");
+  } else {
+    sections.push(`The user selected ${LANGUAGE_LABELS[options.language]}. Reply in that language.`);
+  }
+
+  const directives = options.capabilities
+    .map((capability) => CAPABILITY_DIRECTIVES[capability])
+    .filter(Boolean);
+  if (directives.length > 0) {
+    sections.push(directives.join(" "));
+  }
+
+  if (options.context?.trim()) {
+    sections.push(
+      "Use the following Ethiopian knowledge-base extracts when they are relevant. Cite the document title, and ignore extracts that do not fit the question.\n\n" +
+        options.context.trim(),
+    );
+  }
+
+  return sections.join("\n\n");
+}
+
+export function titleFromPrompt(prompt: string, maxLength = 60): string {
+  const clean = prompt.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLength) return clean;
+  return `${clean.slice(0, maxLength - 1).trimEnd()}…`;
+}
