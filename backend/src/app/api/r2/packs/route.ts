@@ -12,6 +12,7 @@
  * know about; pack URLs are resolved here so bucket keys never reach the client.
  */
 
+import type { Manifest, ManifestPack } from "@/lib/r2-packs";
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
@@ -267,7 +268,48 @@ export async function POST(request: NextRequest): Promise<Response> {
       );
     }
 
-    return jsonError("UNKNOWN_ACTION", "Supported actions: publish_builtin, upload_pack.", 400);
+    if (action === "replace_manifest") {
+      const incoming = (body as { packs?: unknown }).packs;
+      if (!Array.isArray(incoming) || incoming.length === 0) {
+        return jsonError("INVALID_REQUEST", "`packs` must be a non-empty array.", 400);
+      }
+      const packs: ManifestPack[] = [];
+      for (const candidate of incoming) {
+        const item = candidate as Partial<ManifestPack>;
+        if (
+          typeof item.id !== "string" ||
+          typeof item.key !== "string" ||
+          typeof item.count !== "number" ||
+          typeof item.sha256 !== "string" ||
+          item.count < 0
+        ) {
+          return jsonError("INVALID_REQUEST", "Each pack needs id, key, count and sha256.", 400);
+        }
+        packs.push({
+          id: packIdFromName(item.id),
+          key: item.key,
+          ...(item.url ? { url: item.url } : {}),
+          title: String(item.title ?? item.id),
+          language: String(item.language ?? "auto"),
+          count: item.count,
+          sha256: item.sha256,
+          sizeBytes: Number(item.sizeBytes ?? 0),
+          updatedAt: String(item.updatedAt ?? new Date().toISOString()),
+        });
+      }
+      const manifest: Manifest = {
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        totalEntries: packs.reduce((sum, pack) => sum + pack.count, 0),
+        packs,
+      };
+      await writeManifest(manifest);
+      return NextResponse.json(
+        { ok: true, action, manifest },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    return jsonError("UNKNOWN_ACTION", "Supported actions: publish_builtin, upload_pack, replace_manifest.", 400);
   } catch (error) {
     if (error instanceof R2KeyError) {
       return jsonError("INVALID_KEY", error.message, 400);

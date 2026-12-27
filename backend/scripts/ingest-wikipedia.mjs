@@ -196,6 +196,8 @@ async function publishShards() {
     throw new Error(`no shards in ${OUT}; run ingestion first`);
   }
   let packs = 0;
+  const published = [];
+  const stems = shards.map((name) => name.replace(/\.jsonl$/, ""));
   for (const name of shards) {
     const entries = readFileSync(join(OUT, name), "utf8")
       .split("\n")
@@ -205,12 +207,34 @@ async function publishShards() {
     for (let start = 0; start < entries.length; start += PACK) {
       const chunk = entries.slice(start, start + PACK);
       const id = `${name.replace(/\.jsonl$/, "")}-${String(start / PACK).padStart(3, "0")}`;
-      await postPack(id, chunk, lang);
+      published.push(await postPack(id, chunk, lang));
       packs += 1;
       process.stdout.write(`  published ${id} (${chunk.length})\n`);
     }
   }
   console.log(`published ${packs} packs to ${API}`);
+  await syncManifest(published, stems);
+}
+
+/**
+ * Dropping a shard (or deduping one) leaves its old pack ids in the manifest,
+ * pointing at objects nobody re-uploaded. Replace those stems wholesale.
+ */
+async function syncManifest(published, stems) {
+  const current = await fetch(`${API}/api/r2/packs`).then((response) => (response.ok ? response.json() : { packs: [] }));
+  const replaces = (id) => stems.some((stem) => id === stem || id.startsWith(`${stem}-`));
+  const kept = (current.packs ?? []).filter((pack) => !replaces(pack.id));
+  const merged = [...new Map([...kept, ...published].map((pack) => [pack.id, pack])).values()];
+  const response = await fetch(`${API}/api/r2/packs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` },
+    body: JSON.stringify({ action: "replace_manifest", packs: merged }),
+  });
+  if (!response.ok) {
+    throw new Error(`manifest sync failed: HTTP ${response.status} ${(await response.text()).slice(0, 200)}`);
+  }
+  const total = merged.reduce((sum, pack) => sum + pack.count, 0);
+  console.log(`manifest: ${merged.length} packs, ${total} entries`);
 }
 
 async function main() {
@@ -248,14 +272,7 @@ async function main() {
     totals[lang] = entries.length;
 
     if (PUBLISH) {
-      let packs = 0;
-      for (let start = 0; start < entries.length; start += PACK) {
-        const chunk = entries.slice(start, start + PACK);
-        const id = `wiki-${lang}-${String(start / PACK).padStart(3, "0")}`;
-        await postPack(id, chunk, lang);
-        packs += 1;
-      }
-      console.log(`${lang}: published ${packs} packs to ${API}`);
+      await publishShards();
     }
   }
   console.log("done", JSON.stringify(totals));
