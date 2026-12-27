@@ -1,0 +1,14 @@
+# CLI upload scope: only the backend (project Root Directory = backend).
+.git
+node_modules
+**/node_modules
+clients
+app
+dataset
+training
+backend/.next
+backend/tests
+backend/knowledge/README.md
+.env
+.env.*
+**.env.local
