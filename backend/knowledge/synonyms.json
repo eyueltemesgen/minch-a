@@ -1,0 +1,1369 @@
+[
+ {
+  "concept": "coffee",
+  "en": [
+   "coffee"
+  ],
+  "am": [
+   "ቡና"
+  ],
+  "om": [
+   "buna"
+  ],
+  "ti": [
+   "ቡን"
+  ]
+ },
+ {
+  "concept": "tea",
+  "en": [
+   "tea"
+  ],
+  "am": [
+   "ሻይ"
+  ],
+  "om": [
+   "shaayii"
+  ],
+  "ti": [
+   "ሻሂ"
+  ]
+ },
+ {
+  "concept": "water",
+  "en": [
+   "water"
+  ],
+  "am": [
+   "ውሃ",
+   "ዉሃ"
+  ],
+  "om": [
+   "bishaan"
+  ],
+  "ti": [
+   "ማይ"
+  ]
+ },
+ {
+  "concept": "food",
+  "en": [
+   "food"
+  ],
+  "am": [
+   "ምግብ"
+  ],
+  "om": [
+   "nyaata"
+  ],
+  "ti": [
+   "መግቢ"
+  ]
+ },
+ {
+  "concept": "milk",
+  "en": [
+   "milk"
+  ],
+  "am": [
+   "ወተት"
+  ],
+  "om": [
+   "aannan"
+  ],
+  "ti": [
+   "ጸባ"
+  ]
+ },
+ {
+  "concept": "bread",
+  "en": [
+   "bread"
+  ],
+  "am": [
+   "ዳቦ"
+  ],
+  "om": [
+   "daabboo"
+  ],
+  "ti": [
+   "ባኒ"
+  ]
+ },
+ {
+  "concept": "injera",
+  "en": [
+   "injera"
+  ],
+  "am": [
+   "እንጀራ"
+  ],
+  "om": [
+   "budeena"
+  ],
+  "ti": [
+   "እንጀራ"
+  ]
+ },
+ {
+  "concept": "teff",
+  "en": [
+   "teff"
+  ],
+  "am": [
+   "ጤፍ"
+  ],
+  "om": [
+   "xaafii"
+  ],
+  "ti": [
+   "ጤፍ"
+  ]
+ },
+ {
+  "concept": "maize",
+  "en": [
+   "maize",
+   "corn"
+  ],
+  "am": [
+   "በቆሎ"
+  ],
+  "om": [
+   "boqqolloo"
+  ],
+  "ti": [
+   "በቆሎ"
+  ]
+ },
+ {
+  "concept": "sorghum",
+  "en": [
+   "sorghum"
+  ],
+  "am": [
+   "ማሽላ"
+  ],
+  "om": [
+   "bishingaa"
+  ],
+  "ti": [
+   "ማሽላ"
+  ]
+ },
+ {
+  "concept": "wheat",
+  "en": [
+   "wheat"
+  ],
+  "am": [
+   "ስንዴ"
+  ],
+  "om": [
+   "qamadii"
+  ],
+  "ti": [
+   "ስንዴ"
+  ]
+ },
+ {
+  "concept": "barley",
+  "en": [
+   "barley"
+  ],
+  "am": [
+   "ገብስ"
+  ],
+  "om": [
+   "garbuu"
+  ],
+  "ti": [
+   "ስገም"
+  ]
+ },
+ {
+  "concept": "cow",
+  "en": [
+   "cow",
+   "cattle"
+  ],
+  "am": [
+   "ላም"
+  ],
+  "om": [
+   "sa'a"
+  ],
+  "ti": [
+   "ላም"
+  ]
+ },
+ {
+  "concept": "goat",
+  "en": [
+   "goat"
+  ],
+  "am": [
+   "ፍየል"
+  ],
+  "om": [
+   "re'ee"
+  ],
+  "ti": [
+   "ፍየል"
+  ]
+ },
+ {
+  "concept": "sheep",
+  "en": [
+   "sheep"
+  ],
+  "am": [
+   "በግ"
+  ],
+  "om": [
+   "hoolaa"
+  ],
+  "ti": [
+   "በጊ"
+  ]
+ },
+ {
+  "concept": "horse",
+  "en": [
+   "horse"
+  ],
+  "am": [
+   "ፈረስ"
+  ],
+  "om": [
+   "farda"
+  ],
+  "ti": [
+   "ፈረስ"
+  ]
+ },
+ {
+  "concept": "bird",
+  "en": [
+   "bird"
+  ],
+  "am": [
+   "ወፍ"
+  ],
+  "om": [
+   "simbirroo"
+  ],
+  "ti": [
+   "ኣዕዋፍ"
+  ]
+ },
+ {
+  "concept": "dog",
+  "en": [
+   "dog"
+  ],
+  "am": [
+   "ውሻ"
+  ],
+  "om": [
+   "saree"
+  ],
+  "ti": [
+   "ከልቢ"
+  ]
+ },
+ {
+  "concept": "cat",
+  "en": [
+   "cat"
+  ],
+  "am": [
+   "ድመት"
+  ],
+  "om": [
+   "adurree"
+  ],
+  "ti": [
+   "ድሙ"
+  ]
+ },
+ {
+  "concept": "tree",
+  "en": [
+   "tree"
+  ],
+  "am": [
+   "ዛፍ"
+  ],
+  "om": [
+   "muka"
+  ],
+  "ti": [
+   "ኦም"
+  ]
+ },
+ {
+  "concept": "flower",
+  "en": [
+   "flower"
+  ],
+  "am": [
+   "አበባ"
+  ],
+  "om": [
+   "abaaboo"
+  ],
+  "ti": [
+   "ዕንባባ"
+  ]
+ },
+ {
+  "concept": "mountain",
+  "en": [
+   "mountain"
+  ],
+  "am": [
+   "ተራራ"
+  ],
+  "om": [
+   "gaara"
+  ],
+  "ti": [
+   "እምባ"
+  ]
+ },
+ {
+  "concept": "river",
+  "en": [
+   "river"
+  ],
+  "am": [
+   "ወንዝ"
+  ],
+  "om": [
+   "laga"
+  ],
+  "ti": [
+   "ሩባ"
+  ]
+ },
+ {
+  "concept": "lake",
+  "en": [
+   "lake"
+  ],
+  "am": [
+   "ሐይቅ",
+   "ሃይቅ"
+  ],
+  "om": [
+   "haroo"
+  ],
+  "ti": [
+   "ቀላይ"
+  ]
+ },
+ {
+  "concept": "sea",
+  "en": [
+   "sea"
+  ],
+  "am": [
+   "ባሕር",
+   "ባህር"
+  ],
+  "om": [
+   "galaana"
+  ],
+  "ti": [
+   "ባሕሪ"
+  ]
+ },
+ {
+  "concept": "rain",
+  "en": [
+   "rain"
+  ],
+  "am": [
+   "ዝናብ"
+  ],
+  "om": [
+   "rooba"
+  ],
+  "ti": [
+   "ዝናብ"
+  ]
+ },
+ {
+  "concept": "sun",
+  "en": [
+   "sun"
+  ],
+  "am": [
+   "ፀሐይ",
+   "ጸሐይ"
+  ],
+  "om": [
+   "aduu"
+  ],
+  "ti": [
+   "ጸሓይ"
+  ]
+ },
+ {
+  "concept": "moon",
+  "en": [
+   "moon"
+  ],
+  "am": [
+   "ጨረቃ"
+  ],
+  "om": [
+   "ji'a"
+  ],
+  "ti": [
+   "ወርሒ"
+  ]
+ },
+ {
+  "concept": "star",
+  "en": [
+   "star"
+  ],
+  "am": [
+   "ኮከብ"
+  ],
+  "om": [
+   "urjii"
+  ],
+  "ti": [
+   "ኮኾብ"
+  ]
+ },
+ {
+  "concept": "earth",
+  "en": [
+   "earth"
+  ],
+  "am": [
+   "ምድር"
+  ],
+  "om": [
+   "lafa"
+  ],
+  "ti": [
+   "ምድሪ"
+  ]
+ },
+ {
+  "concept": "fire",
+  "en": [
+   "fire"
+  ],
+  "am": [
+   "እሳት"
+  ],
+  "om": [
+   "ibidda"
+  ],
+  "ti": [
+   "ሓዊ"
+  ]
+ },
+ {
+  "concept": "wind",
+  "en": [
+   "wind"
+  ],
+  "am": [
+   "ንፋስ"
+  ],
+  "om": [
+   "bubbee"
+  ],
+  "ti": [
+   "ንፋስ"
+  ]
+ },
+ {
+  "concept": "air",
+  "en": [
+   "air"
+  ],
+  "am": [
+   "አየር"
+  ],
+  "om": [
+   "qilleensa"
+  ],
+  "ti": [
+   "ኣየር"
+  ]
+ },
+ {
+  "concept": "road",
+  "en": [
+   "road"
+  ],
+  "am": [
+   "መንገድ"
+  ],
+  "om": [
+   "daandii"
+  ],
+  "ti": [
+   "መንገዲ"
+  ]
+ },
+ {
+  "concept": "house",
+  "en": [
+   "house"
+  ],
+  "am": [
+   "ቤት"
+  ],
+  "om": [
+   "mana"
+  ],
+  "ti": [
+   "ገዛ"
+  ]
+ },
+ {
+  "concept": "school",
+  "en": [
+   "school"
+  ],
+  "am": [
+   "ትምህርት",
+   "ትምህርት ቤት"
+  ],
+  "om": [
+   "barnoota",
+   "mana barumsaa"
+  ],
+  "ti": [
+   "ትምህርቲ"
+  ]
+ },
+ {
+  "concept": "hospital",
+  "en": [
+   "hospital"
+  ],
+  "am": [
+   "ሆስፒታል"
+  ],
+  "om": [
+   "hospitaala"
+  ],
+  "ti": [
+   "ሆስፒታል"
+  ]
+ },
+ {
+  "concept": "doctor",
+  "en": [
+   "doctor"
+  ],
+  "am": [
+   "ሐኪም",
+   "ሀኪም"
+  ],
+  "om": [
+   "hakiima"
+  ],
+  "ti": [
+   "ሓኪም"
+  ]
+ },
+ {
+  "concept": "medicine",
+  "en": [
+   "medicine",
+   "drug"
+  ],
+  "am": [
+   "መድኃኒት",
+   "መድሃኒት"
+  ],
+  "om": [
+   "qoricha"
+  ],
+  "ti": [
+   "መድሃኒት"
+  ]
+ },
+ {
+  "concept": "health",
+  "en": [
+   "health"
+  ],
+  "am": [
+   "ጤና"
+  ],
+  "om": [
+   "fayyaa"
+  ],
+  "ti": [
+   "ጥዕና"
+  ]
+ },
+ {
+  "concept": "illness",
+  "en": [
+   "illness",
+   "disease"
+  ],
+  "am": [
+   "ህመም",
+   "በሽታ"
+  ],
+  "om": [
+   "dhukkuba"
+  ],
+  "ti": [
+   "ሕማም"
+  ]
+ },
+ {
+  "concept": "child",
+  "en": [
+   "child"
+  ],
+  "am": [
+   "ልጅ"
+  ],
+  "om": [
+   "daa'imaa"
+  ],
+  "ti": [
+   "ቆልዓ"
+  ]
+ },
+ {
+  "concept": "woman",
+  "en": [
+   "woman"
+  ],
+  "am": [
+   "ሴት"
+  ],
+  "om": [
+   "dubartii"
+  ],
+  "ti": [
+   "ሰበይቲ"
+  ]
+ },
+ {
+  "concept": "man",
+  "en": [
+   "man"
+  ],
+  "am": [
+   "ወንድ"
+  ],
+  "om": [
+   "dhiira"
+  ],
+  "ti": [
+   "ሰብኣይ"
+  ]
+ },
+ {
+  "concept": "people",
+  "en": [
+   "people"
+  ],
+  "am": [
+   "ሰው",
+   "ሕዝብ"
+  ],
+  "om": [
+   "nama",
+   "uummata"
+  ],
+  "ti": [
+   "ሰብ",
+   "ህዝቢ"
+  ]
+ },
+ {
+  "concept": "family",
+  "en": [
+   "family"
+  ],
+  "am": [
+   "ቤተሰብ"
+  ],
+  "om": [
+   "maatii"
+  ],
+  "ti": [
+   "ስድራ"
+  ]
+ },
+ {
+  "concept": "mother",
+  "en": [
+   "mother"
+  ],
+  "am": [
+   "እናት"
+  ],
+  "om": [
+   "haadha"
+  ],
+  "ti": [
+   "ኣደ"
+  ]
+ },
+ {
+  "concept": "father",
+  "en": [
+   "father"
+  ],
+  "am": [
+   "አባት"
+  ],
+  "om": [
+   "abbaa"
+  ],
+  "ti": [
+   "ኣቦ"
+  ]
+ },
+ {
+  "concept": "friend",
+  "en": [
+   "friend"
+  ],
+  "am": [
+   "ጓደኛ"
+  ],
+  "om": [
+   "hiriyaa"
+  ],
+  "ti": [
+   "ዓርኪ"
+  ]
+ },
+ {
+  "concept": "city",
+  "en": [
+   "city",
+   "town"
+  ],
+  "am": [
+   "ከተማ"
+  ],
+  "om": [
+   "magaalaa"
+  ],
+  "ti": [
+   "ከተማ"
+  ]
+ },
+ {
+  "concept": "village",
+  "en": [
+   "village"
+  ],
+  "am": [
+   "መንደር"
+  ],
+  "om": [
+   "ganda"
+  ],
+  "ti": [
+   "ገጠር"
+  ]
+ },
+ {
+  "concept": "country",
+  "en": [
+   "country"
+  ],
+  "am": [
+   "ሀገር",
+   "አገር"
+  ],
+  "om": [
+   "biyya"
+  ],
+  "ti": [
+   "ሃገር"
+  ]
+ },
+ {
+  "concept": "government",
+  "en": [
+   "government"
+  ],
+  "am": [
+   "መንግስት"
+  ],
+  "om": [
+   "mootummaa"
+  ],
+  "ti": [
+   "መንግስቲ"
+  ]
+ },
+ {
+  "concept": "market",
+  "en": [
+   "market"
+  ],
+  "am": [
+   "ገበያ"
+  ],
+  "om": [
+   "gabaa"
+  ],
+  "ti": [
+   "ዕዳጋ"
+  ]
+ },
+ {
+  "concept": "money",
+  "en": [
+   "money"
+  ],
+  "am": [
+   "ገንዘብ"
+  ],
+  "om": [
+   "maallaqa"
+  ],
+  "ti": [
+   "ገንዘብ"
+  ]
+ },
+ {
+  "concept": "work",
+  "en": [
+   "work"
+  ],
+  "am": [
+   "ሥራ",
+   "ስራ"
+  ],
+  "om": [
+   "hojii"
+  ],
+  "ti": [
+   "ስራሕ"
+  ]
+ },
+ {
+  "concept": "book",
+  "en": [
+   "book"
+  ],
+  "am": [
+   "መጽሐፍ",
+   "መጽሃፍ"
+  ],
+  "om": [
+   "kitaaba"
+  ],
+  "ti": [
+   "መጽሓፍ"
+  ]
+ },
+ {
+  "concept": "language",
+  "en": [
+   "language"
+  ],
+  "am": [
+   "ቋንቋ"
+  ],
+  "om": [
+   "afaan"
+  ],
+  "ti": [
+   "ቋንቋ"
+  ]
+ },
+ {
+  "concept": "history",
+  "en": [
+   "history"
+  ],
+  "am": [
+   "ታሪክ"
+  ],
+  "om": [
+   "seenaa"
+  ],
+  "ti": [
+   "ታሪኽ"
+  ]
+ },
+ {
+  "concept": "music",
+  "en": [
+   "music"
+  ],
+  "am": [
+   "ሙዚቃ"
+  ],
+  "om": [
+   "muuziiqaa"
+  ],
+  "ti": [
+   "ሙዚቃ"
+  ]
+ },
+ {
+  "concept": "prayer",
+  "en": [
+   "prayer"
+  ],
+  "am": [
+   "ጸሎት"
+  ],
+  "om": [
+   "kadhaa"
+  ],
+  "ti": [
+   "ጸሎት"
+  ]
+ },
+ {
+  "concept": "god",
+  "en": [
+   "god"
+  ],
+  "am": [
+   "አምላክ"
+  ],
+  "om": [
+   "waaqayyo"
+  ],
+  "ti": [
+   "ኣምላኽ"
+  ]
+ },
+ {
+  "concept": "peace",
+  "en": [
+   "peace"
+  ],
+  "am": [
+   "ሰላም"
+  ],
+  "om": [
+   "nagaa"
+  ],
+  "ti": [
+   "ሰላም"
+  ]
+ },
+ {
+  "concept": "love",
+  "en": [
+   "love"
+  ],
+  "am": [
+   "ፍቅር"
+  ],
+  "om": [
+   "jaalala"
+  ],
+  "ti": [
+   "ፍቕሪ"
+  ]
+ },
+ {
+  "concept": "war",
+  "en": [
+   "war"
+  ],
+  "am": [
+   "ጦርነት"
+  ],
+  "om": [
+   "waraana"
+  ],
+  "ti": [
+   "ውግእ"
+  ]
+ },
+ {
+  "concept": "king",
+  "en": [
+   "king"
+  ],
+  "am": [
+   "ንጉስ"
+  ],
+  "om": [
+   "mootii"
+  ],
+  "ti": [
+   "ንጉስ"
+  ]
+ },
+ {
+  "concept": "year",
+  "en": [
+   "year"
+  ],
+  "am": [
+   "ዓመት",
+   "አመት"
+  ],
+  "om": [
+   "waggaa"
+  ],
+  "ti": [
+   "ዓመት"
+  ]
+ },
+ {
+  "concept": "month",
+  "en": [
+   "month"
+  ],
+  "am": [
+   "ወር"
+  ],
+  "om": [
+   "ji'a"
+  ],
+  "ti": [
+   "ወርሒ"
+  ]
+ },
+ {
+  "concept": "day",
+  "en": [
+   "day"
+  ],
+  "am": [
+   "ቀን"
+  ],
+  "om": [
+   "guyyaa"
+  ],
+  "ti": [
+   "መዓልቲ"
+  ]
+ },
+ {
+  "concept": "night",
+  "en": [
+   "night"
+  ],
+  "am": [
+   "ሌሊት"
+  ],
+  "om": [
+   "halkan"
+  ],
+  "ti": [
+   "ለይቲ"
+  ]
+ },
+ {
+  "concept": "morning",
+  "en": [
+   "morning"
+  ],
+  "am": [
+   "ጠዋት"
+  ],
+  "om": [
+   "ganama"
+  ],
+  "ti": [
+   "ንግሆ"
+  ]
+ },
+ {
+  "concept": "today",
+  "en": [
+   "today"
+  ],
+  "am": [
+   "ዛሬ"
+  ],
+  "om": [
+   "har'a"
+  ],
+  "ti": [
+   "ሎሚ"
+  ]
+ },
+ {
+  "concept": "tomorrow",
+  "en": [
+   "tomorrow"
+  ],
+  "am": [
+   "ነገ"
+  ],
+  "om": [
+   "boru"
+  ],
+  "ti": [
+   "ጽባሕ"
+  ]
+ },
+ {
+  "concept": "Ethiopia",
+  "en": [
+   "ethiopia",
+   "ethiopian"
+  ],
+  "am": [
+   "ኢትዮጵያ"
+  ],
+  "om": [
+   "itoophiyaa"
+  ],
+  "ti": [
+   "ኢትዮጵያ"
+  ]
+ },
+ {
+  "concept": "Addis Ababa",
+  "en": [
+   "addis ababa",
+   "addis"
+  ],
+  "am": [
+   "አዲስ አበባ"
+  ],
+  "om": [
+   "finfinnee",
+   "addis ababa"
+  ],
+  "ti": [
+   "ኣዲስ ኣበባ"
+  ]
+ },
+ {
+  "concept": "Oromia",
+  "en": [
+   "oromia",
+   "oromo"
+  ],
+  "am": [
+   "ኦሮሚያ",
+   "ኦሮሞ"
+  ],
+  "om": [
+   "oromiyaa",
+   "oromoo"
+  ],
+  "ti": [
+   "ኦሮሚያ"
+  ]
+ },
+ {
+  "concept": "Amhara",
+  "en": [
+   "amhara"
+  ],
+  "am": [
+   "አማራ"
+  ],
+  "om": [
+   "amaaraa"
+  ],
+  "ti": [
+   "ኣምሓራ"
+  ]
+ },
+ {
+  "concept": "Tigray",
+  "en": [
+   "tigray"
+  ],
+  "am": [
+   "ትግራይ"
+  ],
+  "om": [
+   "tigraay"
+  ],
+  "ti": [
+   "ትግራይ"
+  ]
+ },
+ {
+  "concept": "Nile",
+  "en": [
+   "nile"
+  ],
+  "am": [
+   "አባይ",
+   "አባይ ወንዝ"
+  ],
+  "om": [
+   "abbay"
+  ],
+  "ti": [
+   "ኣባይ"
+  ]
+ },
+ {
+  "concept": "Axum",
+  "en": [
+   "axum",
+   "aksum"
+  ],
+  "am": [
+   "አክሱም"
+  ],
+  "om": [
+   "aksum"
+  ],
+  "ti": [
+   "ኣክሱም"
+  ]
+ },
+ {
+  "concept": "Lalibela",
+  "en": [
+   "lalibela"
+  ],
+  "am": [
+   "ላሊበላ"
+  ],
+  "om": [
+   "laalibellaa"
+  ],
+  "ti": [
+   "ላሊበላ"
+  ]
+ },
+ {
+  "concept": "Gondar",
+  "en": [
+   "gondar"
+  ],
+  "am": [
+   "ጎንደር"
+  ],
+  "om": [
+   "gondar"
+  ],
+  "ti": [
+   "ጎንደር"
+  ]
+ },
+ {
+  "concept": "Harar",
+  "en": [
+   "harar"
+  ],
+  "am": [
+   "ሐረር",
+   "ሀረር"
+  ],
+  "om": [
+   "harar"
+  ],
+  "ti": [
+   "ሓረር"
+  ]
+ },
+ {
+  "concept": "Mekelle",
+  "en": [
+   "mekelle",
+   "mekele"
+  ],
+  "am": [
+   "መቐለ"
+  ],
+  "om": [
+   "maqalee"
+  ],
+  "ti": [
+   "መቐለ"
+  ]
+ },
+ {
+  "concept": "Dire Dawa",
+  "en": [
+   "dire dawa"
+  ],
+  "am": [
+   "ድሬዳዋ"
+  ],
+  "om": [
+   "dirre dhawaa"
+  ],
+  "ti": [
+   "ድሬዳዋ"
+  ]
+ },
+ {
+  "concept": "Hawassa",
+  "en": [
+   "hawassa"
+  ],
+  "am": [
+   "ሀዋሳ",
+   "ሐዋሳ"
+  ],
+  "om": [
+   "hawaasaa"
+  ],
+  "ti": [
+   "ሃዋሳ"
+  ]
+ },
+ {
+  "concept": "Bahir Dar",
+  "en": [
+   "bahir dar"
+  ],
+  "am": [
+   "ባህር ዳር"
+  ],
+  "om": [
+   "bahir daar"
+  ],
+  "ti": [
+   "ባሕር ዳር"
+  ]
+ },
+ {
+  "concept": "Jimma",
+  "en": [
+   "jimma"
+  ],
+  "am": [
+   "ጅማ"
+  ],
+  "om": [
+   "jimmaa"
+  ],
+  "ti": [
+   "ጅማ"
+  ]
+ },
+ {
+  "concept": "birr",
+  "en": [
+   "birr"
+  ],
+  "am": [
+   "ብር"
+  ],
+  "om": [
+   "birrii"
+  ],
+  "ti": [
+   "ብር"
+  ]
+ }
+]

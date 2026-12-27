@@ -18,11 +18,17 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateApiKey, consumeQuota, recordUsage } from "@/lib/devapi/keys";
 import {
+  buildCrossLanguageNote,
+  buildNoMatchAnswer,
+  suggestFromHits,
+  suggestLocalTopics,
   buildKnowledgeAnswer,
+  type TopicSuggestion,
   formatKnowledgeContext,
   searchLocalKnowledge,
   type LocalHit,
 } from "@/lib/devapi/local-knowledge";
+import { recordUnanswered } from "@/lib/devapi/memory";
 import { getPlan } from "@/lib/devapi/plans";
 import { detectLanguageHint } from "@/lib/devapi/text";
 import { buildSystemPrompt, CAPABILITIES, type Capability } from "@/lib/prompt";
@@ -114,6 +120,8 @@ function completionPayload(options: {
   provider: string;
   hits: LocalHit[];
   language: UiLanguage;
+  answerLanguage?: string;
+  suggestions?: TopicSuggestion[];
 }) {
   return {
     id: options.id,
@@ -135,7 +143,9 @@ function completionPayload(options: {
     minch: {
       provider: options.provider,
       language: options.language,
+      answer_language: options.answerLanguage,
       knowledge_hits: options.hits.map((hit) => ({ id: hit.id, title: hit.title, score: hit.score })),
+      ...(options.suggestions?.length ? { suggestions: options.suggestions } : {}),
     },
   };
 }
@@ -252,10 +262,16 @@ export async function POST(request: NextRequest): Promise<Response> {
   const model = body.model;
   const maxTokens = Math.min(body.max_tokens ?? 1024, plan.maxTokensPerRequest);
 
-  const offline = (reason: string): Response => {
-    const content = hits.length
-      ? buildKnowledgeAnswer(hits)
-      : "I could not reach the Minch inference nodes and found nothing in the offline knowledge base for this question. Please try again shortly.";
+  const answerLanguage = hits[0]?.language ?? language;
+  // A partial hit is not an answer: same coverage/key-term bar as /api/chat.
+  const confident =
+    hits.length > 0 && (hits[0]?.coverage ?? 0) >= 0.6 && hits[0]?.keyMatched === true;
+  const offline = (reason: string, suggestions: TopicSuggestion[] = []): Response => {
+    const content = confident
+      ? answerLanguage === language
+        ? buildKnowledgeAnswer(hits)
+        : `${buildCrossLanguageNote(language, answerLanguage)}\n\n${buildKnowledgeAnswer(hits)}`
+      : buildNoMatchAnswer(language, suggestions);
     if (!body.stream) {
       void recordUsage(record, { knowledgeHits: hits.length });
       return NextResponse.json(
@@ -269,6 +285,8 @@ export async function POST(request: NextRequest): Promise<Response> {
           provider: OFFLINE_PROVIDER,
           hits,
           language,
+          answerLanguage: hits.length > 0 ? answerLanguage : undefined,
+          suggestions,
         }),
         { headers: { "Cache-Control": "no-store", "X-Minch-Provider": OFFLINE_PROVIDER, "X-Minch-Reason": reason } },
       );
@@ -286,7 +304,14 @@ export async function POST(request: NextRequest): Promise<Response> {
           model,
           delta: {},
           finishReason: "stop",
-          minch: { provider: OFFLINE_PROVIDER, reason, knowledge_hits: hits.length, language },
+          minch: {
+            provider: OFFLINE_PROVIDER,
+            reason,
+            knowledge_hits: hits.length,
+            language,
+            answer_language: hits.length > 0 ? answerLanguage : undefined,
+            suggestions,
+          },
         }),
       );
     }
@@ -295,8 +320,26 @@ export async function POST(request: NextRequest): Promise<Response> {
   };
 
   // Knowledge-first: answer from the bundled knowledge base without any compute.
-  if (body.knowledge_first && hits.length > 0) {
+  if (body.knowledge_first && confident) {
     return offline("knowledge_first");
+  }
+
+  // Same no-match contract as /api/chat: a 200 refusal, filtered suggestions,
+  // and the question logged so it can be added to the packs.
+  if (!confident) {
+    const partial = suggestFromHits(hits, 3);
+    const suggestions = partial.length > 0 ? partial : await suggestLocalTopics(userText, 3);
+    if (userText) {
+      void recordUnanswered({
+        ts: new Date().toISOString(),
+        messageId: id,
+        conversationId: id,
+        question: userText,
+        language,
+        suggestions: suggestions.map(({ id: suggestionId, title }) => ({ id: suggestionId, title })),
+      });
+    }
+    return offline("no_match", suggestions);
   }
 
   const grounded = withGrounding(body, language, hits);

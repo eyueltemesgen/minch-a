@@ -1,11 +1,13 @@
 # CLI upload scope: only the backend (project Root Directory = backend).
-.git
-node_modules
+# Entries are root-anchored: an unanchored "app" also matches backend/src/app,
+# and the deployment then fails with "Couldn't find any pages or app directory".
+/.git
+/node_modules
 **/node_modules
-clients
-app
-dataset
-training
+/clients
+/app
+/dataset
+/training
 backend/.next
 backend/tests
 backend/knowledge/README.md

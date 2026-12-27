@@ -6,7 +6,9 @@ import { getEnv } from "@/lib/env";
 import { UI_LANGUAGES } from "@/lib/language";
 import { CAPABILITIES, buildSystemPrompt } from "@/lib/prompt";
 import {
+  buildCrossLanguageNote,
   buildNoMatchAnswer,
+  suggestFromHits,
   suggestLocalTopics,
   buildKnowledgeAnswer,
   formatKnowledgeContext as formatLocalKnowledgeContext,
@@ -146,7 +148,18 @@ export async function POST(request: NextRequest): Promise<Response> {
     // A wrong guess about the language must not cost the answer.
     localHits = await searchLocalKnowledge(lastUserMessage.content, { language: "auto", limit: 4 });
   }
-  const offlineAnswer = (): string => (localHits.length > 0 ? buildKnowledgeAnswer(localHits) : "");
+  const answerLanguage = localHits[0]?.language ?? queryLanguage;
+  const offlineAnswer = (): string => {
+    if (localHits.length === 0) {
+      return "";
+    }
+    const body = buildKnowledgeAnswer(localHits);
+    // Never switch languages silently: say where the answer came from.
+    if (answerLanguage === queryLanguage) {
+      return body;
+    }
+    return `${buildCrossLanguageNote(queryLanguage, answerLanguage)}\n\n${body}`;
+  };
   const env = getEnv();
   const topHit = localHits[0];
   // Score alone is not enough: "Who won the 2018 World Cup final?" scored 3 by
@@ -155,7 +168,8 @@ export async function POST(request: NextRequest): Promise<Response> {
   const answerFromKnowledge =
     env.MINCH_KNOWLEDGE_FIRST &&
     (topHit?.score ?? 0) >= env.MINCH_KNOWLEDGE_CONFIDENCE &&
-    (topHit?.coverage ?? 0) >= 0.5;
+    (topHit?.coverage ?? 0) >= 0.6 &&
+    topHit?.keyMatched === true;
   const hasProvider = buildProviderConfigs().length > 0;
 
   const conversationId = payload.conversationId ?? randomUUID();
@@ -163,18 +177,10 @@ export async function POST(request: NextRequest): Promise<Response> {
   const startedAt = Date.now();
 
   if (!hasProvider && !answerFromKnowledge) {
-    // Partial token hits make better suggestions than character trigrams; the
-    // trigram pass is the last resort for questions nothing overlaps at all.
-    const suggestions =
-      localHits.length > 0
-        ? localHits.slice(0, 3).map(({ id, title, language, category, score }) => ({
-            id,
-            title,
-            language,
-            category,
-            score: Number(score.toFixed(2)),
-          }))
-        : await suggestLocalTopics(lastUserMessage.content, 3);
+    // Partial token hits are better suggestions than character trigrams, but a
+    // bare year or an unrelated biography is noise: require real title coverage.
+    const partial = suggestFromHits(localHits, 3);
+    const suggestions = partial.length > 0 ? partial : await suggestLocalTopics(lastUserMessage.content, 3);
     const answer = buildNoMatchAnswer(queryLanguage, suggestions);
     const latencyMs = Date.now() - startedAt;
     const payloadOut = {
@@ -342,6 +348,7 @@ export async function POST(request: NextRequest): Promise<Response> {
           text: answer,
           provider: OFFLINE_PROVIDER,
           model: "local-knowledge",
+          answerLanguage,
           usage: null,
           finishReason: "stop",
           latencyMs,
@@ -374,10 +381,6 @@ export async function POST(request: NextRequest): Promise<Response> {
         ? AbortSignal.any([request.signal, timeoutSignal])
         : timeoutSignal;
 
-      if (answerFromKnowledge) {
-        throw new KnowledgeFirst();
-      }
-
       let text = "";
       let providerId = "";
       let model = payload.model ?? "";
@@ -385,6 +388,12 @@ export async function POST(request: NextRequest): Promise<Response> {
       let metaSent = false;
 
       try {
+        // Thrown inside the try so the knowledge answer streams through the
+        // catch below; outside it the stream dies as "failed to pipe response".
+        if (answerFromKnowledge) {
+          throw new KnowledgeFirst();
+        }
+
         for await (const chunk of streamChat(
           { ...generationRequest, signal },
           payload.model,
@@ -477,6 +486,7 @@ export async function POST(request: NextRequest): Promise<Response> {
             messageId: assistantMessageId,
             provider: OFFLINE_PROVIDER,
             model: "local-knowledge",
+            answerLanguage,
             usage: null,
             latencyMs,
             persisted,

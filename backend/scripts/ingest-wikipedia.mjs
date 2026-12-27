@@ -9,7 +9,7 @@
  * source URL. Requests are serialised with a delay and a descriptive user agent
  * because Wikimedia's API policy requires both.
  */
-import { mkdirSync, writeFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 const args = process.argv.slice(2);
@@ -28,11 +28,66 @@ const PACK = Number(flag("pack", "800"));
 const API = flag("api", "https://minchai-api.vercel.app");
 const TOKEN = process.env.MINCH_ADMIN_TOKEN || flag("token", "");
 const PUBLISH = has("publish");
+const CURATED = has("curated");
+const QUERIES_FILE = flag("queries", "");
+const PER_QUERY = Number(flag("per-query", "150")) || 150;
+const CAP = Number(flag("cap", "0")) || 0;
+const TRIM = has("trim");
 const MIN_CHARS = 80;
 const MAX_CONTENT = 1400;
 const UA = "MinchAI-Ingest/1.0 (https://minchai-api.vercel.app; offline knowledge packs)";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Curated English allowlist: Ethiopia and the Horn first, then practical
+ * reference knowledge. Bulk Wikipedia is deliberately out of scope — every
+ * entry here is a topic a Minch user plausibly asks about.
+ */
+const CURATED_QUERIES = [
+  // Ethiopia and the Horn: places
+  "Ethiopia", "Addis Ababa", "Oromia Region", "Amhara Region", "Tigray Region",
+  "Somali Region", "Afar Region", "Sidama Region", "Benishangul-Gumuz Region",
+  "Gambela Region", "Dire Dawa", "Mekelle", "Gondar", "Bahir Dar", "Hawassa",
+  "Jimma", "Adama", "Dessie", "Harar", "Lalibela", "Axum", "Lake Tana",
+  "Blue Nile", "Great Rift Valley", "Simien Mountains", "Danakil Depression",
+  "Omo River", "Ethiopian Highlands", "Erta Ale", "Sof Omar Caves",
+  // Ethiopia and the Horn: history, culture, institutions
+  "History of Ethiopia", "Ethiopian Empire", "Kingdom of Aksum", "Zagwe dynasty",
+  "Solomonic dynasty", "Battle of Adwa", "Derg", "Ethiopian Civil War",
+  "Eritrean War of Independence", "Ethiopian cuisine", "Coffee production in Ethiopia",
+  "Ethiopian Orthodox Tewahedo Church", "Ethiopian calendar", "Ge'ez script",
+  "Ethiopian Airlines", "Economy of Ethiopia", "Ethiopian birr", "Agriculture in Ethiopia",
+  "Education in Ethiopia", "Health in Ethiopia", "Wildlife of Ethiopia",
+  "Ethiopian art", "Music of Ethiopia", "Sport in Ethiopia", "Ethiopian literature",
+  // Neighbours and regional geography
+  "Eritrea", "Djibouti", "Somalia", "Somaliland", "Sudan", "South Sudan", "Kenya",
+  "Horn of Africa", "Nile", "Red Sea", "Gulf of Aden", "African Union",
+  // Health
+  "Malaria", "Tuberculosis", "HIV/AIDS", "Vaccination", "Maternal health",
+  "Malnutrition", "Diarrhea", "Pneumonia", "Sanitation", "Water supply and sanitation",
+  "Trachoma", "Breastfeeding", "Diabetes", "Hypertension", "First aid", "Antibiotic",
+  "Oral rehydration therapy", "Family planning", "Mental health", "Immunization",
+  // Agriculture and environment
+  "Teff", "Sorghum", "Maize", "Wheat", "Enset", "Khat", "Irrigation", "Fertilizer",
+  "Soil erosion", "Drought", "Desert locust", "Beekeeping", "Livestock", "Crop rotation",
+  "Coffee", "Barley", "Chickpea", "Sesame", "Rainwater harvesting", "Agroforestry",
+  "Food security", "Climate change", "Deforestation", "Land degradation",
+  // Science, technology, practical knowledge
+  "Photosynthesis", "Solar energy", "Electricity", "Internet", "Mobile phone",
+  "Computer", "Water purification", "Vaccine", "Antimicrobial resistance",
+  "Renewable energy", "Solar panel", "Biogas", "Radio", "Television",
+  "Global Positioning System", "World Wide Web",
+  // Reference: countries, capitals, world facts
+  "List of sovereign states", "List of national capitals", "Africa", "Asia", "Europe",
+  "United Nations", "World Bank", "Sustainable Development Goals", "World Health Organization",
+  "Human rights", "Democracy", "Literacy", "Population",
+  // Sport and major events
+  "FIFA World Cup", "2018 FIFA World Cup", "Africa Cup of Nations", "Olympic Games",
+  "Association football", "Sport of athletics", "Premier League",
+  "UEFA Champions League", "Basketball", "Tennis", "Cricket", "Tour de France",
+  "Ethiopia at the Olympics", "Marathon", "Haile Gebrselassie", "Kenenisa Bekele",
+];
 
 async function api(params, lang, attempt = 0) {
   const url = new URL(`https://${lang}.wikipedia.org/w/api.php`);
@@ -50,6 +105,40 @@ async function api(params, lang, attempt = 0) {
     await sleep(1000 * 2 ** attempt);
     return api(params, lang, attempt + 1);
   }
+}
+
+async function listTitlesForQueries(lang, queries, perQuery) {
+  const seen = new Set();
+  for (const query of queries) {
+    let offset = 0;
+    let taken = 0;
+    while (taken < perQuery) {
+      const data = await api(
+        {
+          action: "query",
+          list: "search",
+          srsearch: query,
+          srlimit: "50",
+          ...(offset ? { sroffset: String(offset) } : {}),
+        },
+        lang,
+      );
+      const batch = data.query?.search ?? [];
+      if (batch.length === 0) break;
+      for (const row of batch) {
+        if (taken >= perQuery) break;
+        if (seen.has(row.title)) continue;
+        seen.add(row.title);
+        taken += 1;
+      }
+      if (data.continue?.sroffset === undefined) break;
+      offset = data.continue.sroffset;
+      await sleep(150);
+    }
+    process.stdout.write(`  query "${query}": ${taken} titles (total ${seen.size})\n`);
+    await sleep(150);
+  }
+  return [...seen];
 }
 
 async function listTitles(lang, limit) {
@@ -85,6 +174,25 @@ async function listTitles(lang, limit) {
     await sleep(250);
   }
   return limit ? titles.slice(0, limit) : titles;
+}
+
+const HORN = /ethiop|orom|amhara|tigray|eritre|somali|djibouti|sudan|horn of africa|addis ababa|aksum|axum|lalibela|gondar|harar|afar|sidama|benishangul|gambela|omo |nile|abay/i;
+
+/**
+ * Caps the corpus without losing the point of it: everything mentioning the Horn
+ * is kept, and the remaining slots go to the earlier (higher-signal) queries.
+ */
+function capEntries(entries, cap) {
+  if (!cap || entries.length <= cap) {
+    return entries;
+  }
+  const ranked = entries.map((entry, index) => ({
+    entry,
+    index,
+    horn: HORN.test(`${entry.title} ${entry.content} ${entry.keywords.join(" ")}`),
+  }));
+  const selected = [...ranked.filter((item) => item.horn), ...ranked.filter((item) => !item.horn)].slice(0, cap);
+  return selected.sort((a, b) => a.index - b.index).map((item) => item.entry);
 }
 
 function sentenceCount(text) {
@@ -249,23 +357,54 @@ async function main() {
 
   const totals = {};
   for (const lang of LANGS) {
-    const target = join(OUT, `wiki-${lang}-000.jsonl`);
+    const stem = CURATED ? `wiki-${lang}-curated` : `wiki-${lang}`;
+    if (TRIM) {
+      const pattern = new RegExp(`^${stem}-\\d{3}\\.jsonl$`);
+      const existing = readdirSync(OUT).filter((name) => pattern.test(name)).sort();
+      const entries = existing.flatMap((name) =>
+        readFileSync(join(OUT, name), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)),
+      );
+      const capped = capEntries(entries, CAP || entries.length);
+      for (const name of existing) unlinkSync(join(OUT, name));
+      for (let start = 0; start < capped.length; start += SHARD) {
+        const chunk = capped.slice(start, start + SHARD);
+        const name = `${stem}-${String(start / SHARD).padStart(3, "0")}.jsonl`;
+        writeFileSync(join(OUT, name), chunk.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+        console.log(`  wrote ${name} (${chunk.length})`);
+      }
+      console.log(`${lang}: trimmed ${entries.length} -> ${capped.length}`);
+      totals[lang] = capped.length;
+      continue;
+    }
+
+    const target = join(OUT, `${stem}-000.jsonl`);
     if (existsSync(target)) {
       console.log(`${lang}: shard already exists, skipping (delete it to re-ingest)`);
       continue;
     }
-    console.log(`${lang}: listing titles${SEARCH ? ` for "${SEARCH}"` : ""}`);
-    const titles = await listTitles(lang, LIMIT);
+    console.log(`${lang}: listing titles${SEARCH ? ` for "${SEARCH}"` : ""}${CURATED ? " (curated allowlist)" : ""}`);
+    const titles = CURATED
+      ? await listTitlesForQueries(
+          lang,
+          QUERIES_FILE
+            ? JSON.parse(readFileSync(QUERIES_FILE, "utf8"))
+            : CURATED_QUERIES,
+          PER_QUERY,
+        )
+      : await listTitles(lang, LIMIT);
     console.log(`${lang}: ${titles.length} titles, fetching intros`);
     const { entries: fetched, skipped } = await fetchEntries(lang, titles);
     // Pagination can hand back the same page twice when an article is moved
     // mid-crawl; duplicate ids would be silently dropped at publish time.
-    const entries = [...new Map(fetched.map((entry) => [entry.id, entry])).values()];
+    const entries = capEntries(
+      [...new Map(fetched.map((entry) => [entry.id, entry])).values()],
+      CAP,
+    );
     console.log(`${lang}: kept ${entries.length} (skipped short=${skipped.short}, missing=${skipped.redirect}, dupes=${fetched.length - entries.length})`);
 
     for (let start = 0; start < entries.length; start += SHARD) {
       const chunk = entries.slice(start, start + SHARD);
-      const name = `wiki-${lang}-${String(start / SHARD).padStart(3, "0")}.jsonl`;
+      const name = `${stem}-${String(start / SHARD).padStart(3, "0")}.jsonl`;
       writeFileSync(join(OUT, name), chunk.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
       console.log(`  wrote ${name} (${chunk.length})`);
     }

@@ -5,6 +5,7 @@
   "description": "Minch AI inference backend: OpenAI-compatible provider router, Prisma/pgvector persistence and Telegram webhook.",
   "scripts": {
     "dev": "next dev -p 3001",
+    "prebuild": "npm run knowledge:index",
     "build": "next build",
     "start": "next start -p 3001",
     "lint": "eslint .",
@@ -14,7 +15,8 @@
     "prisma:push": "prisma db push",
     "prisma:studio": "prisma studio",
     "postinstall": "prisma generate",
-    "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
+    "test": "node --experimental-strip-types --test \"tests/*.test.ts\"",
+    "knowledge:index": "node --experimental-strip-types scripts/build-knowledge-index.ts"
   },
   "dependencies": {
     "@prisma/client": "6.19.3",

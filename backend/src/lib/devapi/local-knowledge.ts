@@ -6,8 +6,11 @@
  * That is what lets the API answer when the GPU nodes are down.
  */
 
-import { readFile, readdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { deserialize, serialize } from "node:v8";
+
 
 export interface LocalEntry {
   id: string;
@@ -21,8 +24,10 @@ export interface LocalEntry {
 
 export interface LocalHit extends LocalEntry {
   score: number;
-  /** Share of the query's terms found in this entry's title (0-1). */
+  /** IDF-weighted share of the query's terms found in this entry's title (0-1). */
   coverage?: number;
+  /** Whether the question's most distinctive term appears in the title. */
+  keyMatched?: boolean;
 }
 
 const CACHE_TTL_MS = 60_000;
@@ -140,26 +145,62 @@ let cache: { loadedAt: number; dir: string; entries: IndexedEntry[] } | null = n
  * exactly are matched against the nearest bucket entry, so a spelling variant
  * costs one comparison pass instead of a corpus scan.
  */
-let vocabulary = new Set<string>();
-let vocabularyByInitial = new Map<string, string[]>();
+// The frequency map doubles as the vocabulary: every token in the corpus is a
+// key, so no second structure has to be built on load.
+let documentFrequency = new Map<string, number>();
+let vocabularyByInitial: Map<string, string[]> | null = null;
+let corpusSize = 0;
 const FUZZY_WEIGHT = 0.75;
 const MAX_FUZZY_CANDIDATES = 4000;
 
+function setDocumentFrequency(frequencies: Map<string, number>, size: number): void {
+  documentFrequency = frequencies;
+  corpusSize = size;
+  vocabularyByInitial = null;
+}
+
+/** BM25-style inverse document frequency: "world" outweighs "cup". */
+function idf(token: string): number {
+  const df = documentFrequency.get(token) ?? 0;
+  return Math.log(1 + (corpusSize - df + 0.5) / (df + 0.5));
+}
+
 function buildVocabulary(entries: IndexedEntry[]): void {
-  vocabulary = new Set();
-  vocabularyByInitial = new Map();
+  const tokens = new Set<string>();
+  const frequencies = new Map<string, number>();
+  for (const entry of entries) {
+    const seen = new Set<string>();
+    for (const set of [entry.titleTokens, entry.keywordTokens, entry.categoryTokens, entry.contentTokens]) {
+      for (const token of set) seen.add(token);
+    }
+    for (const token of seen) {
+      frequencies.set(token, (frequencies.get(token) ?? 0) + 1);
+    }
+  }
   for (const entry of entries) {
     for (const set of [entry.titleTokens, entry.keywordTokens, entry.categoryTokens, entry.contentTokens]) {
       for (const token of set) {
-        if (vocabulary.has(token)) continue;
-        vocabulary.add(token);
-        const initial = token[0] ?? "";
-        const bucket = vocabularyByInitial.get(initial);
-        if (bucket) bucket.push(token);
-        else vocabularyByInitial.set(initial, [token]);
+        tokens.add(token);
       }
     }
   }
+  setDocumentFrequency(frequencies, entries.length);
+}
+
+/** Buckets are built on the first fuzzy miss, not on every cold start. */
+function buckets(): Map<string, string[]> {
+  if (vocabularyByInitial) {
+    return vocabularyByInitial;
+  }
+  const built = new Map<string, string[]>();
+  for (const token of documentFrequency.keys()) {
+    const initial = token[0] ?? "";
+    const bucket = built.get(initial);
+    if (bucket) bucket.push(token);
+    else built.set(initial, [token]);
+  }
+  vocabularyByInitial = built;
+  return built;
 }
 
 /** Levenshtein distance, abandoned once it exceeds `max`. */
@@ -183,7 +224,7 @@ function boundedDistance(a: string, b: string, max: number): number {
 }
 
 function nearestVocabularyToken(token: string): string | null {
-  const bucket = vocabularyByInitial.get(token[0] ?? "");
+  const bucket = buckets().get(token[0] ?? "");
   if (!bucket) return null;
   const max = token.length <= 5 ? 1 : 2;
   let best: string | null = null;
@@ -203,10 +244,117 @@ function nearestVocabularyToken(token: string): string | null {
 }
 
 /** Exact tokens keep full weight; fuzzy ones are discounted so they never outrank a real match. */
+interface SynonymIndex {
+  /** token -> every form of the same concept in any supported language */
+  equivalents: Map<string, string[]>;
+}
+
+const synonymCache = new Map<string, SynonymIndex>();
+const EMPTY_SYNONYMS: SynonymIndex = { equivalents: new Map() };
+
+async function loadSynonyms(dir: string): Promise<SynonymIndex> {
+  const cached = synonymCache.get(dir);
+  if (cached) {
+    return cached;
+  }
+  let rows: Array<Record<string, unknown>>;
+  try {
+    const parsed = JSON.parse(await readFile(join(dir, SYNONYM_FILE), "utf8")) as unknown;
+    rows = Array.isArray(parsed) ? (parsed as Array<Record<string, unknown>>) : [];
+  } catch {
+    synonymCache.set(dir, EMPTY_SYNONYMS);
+    return EMPTY_SYNONYMS;
+  }
+  const equivalents = new Map<string, string[]>();
+  for (const row of rows) {
+    const forms = new Set<string>();
+    for (const [key, value] of Object.entries(row)) {
+      if (key === "concept" || !Array.isArray(value)) continue;
+      for (const form of value) {
+        for (const token of tokenize(String(form))) forms.add(token);
+      }
+    }
+    for (const token of forms) {
+      const list = equivalents.get(token) ?? [];
+      for (const other of forms) {
+        if (other !== token && !list.includes(other)) list.push(other);
+      }
+      equivalents.set(token, list);
+    }
+  }
+  const index: SynonymIndex = { equivalents };
+  synonymCache.set(dir, index);
+  return index;
+}
+
+/**
+ * Bridges a question into other languages: "buna" (om) also reaches ቡና (am) and
+ * "coffee" (en). Weighted below an exact hit so a native match always wins.
+ */
+function addSynonyms(
+  weights: Map<string, number>,
+  queryTokens: string[],
+  synonyms: SynonymIndex,
+): void {
+  // Query tokens too, not just resolved weights: a word absent from the corpus
+  // vocabulary ("buna") has no weight yet is exactly what needs bridging.
+  for (const token of [...weights.keys(), ...queryTokens]) {
+    const weight = (weights.get(token) ?? 1) * SYNONYM_WEIGHT;
+    for (const equivalent of synonyms.equivalents.get(token) ?? []) {
+      if (!weights.has(equivalent)) {
+        weights.set(equivalent, weight);
+      }
+    }
+  }
+}
+
+function tokenInTitle(entry: IndexedEntry, token: string, synonyms: SynonymIndex): boolean {
+  if (entry.titleTokens.has(token)) {
+    return true;
+  }
+  const candidates = [nearestVocabularyToken(token), ...(synonyms.equivalents.get(token) ?? [])];
+  return candidates.some((candidate) => candidate !== null && entry.titleTokens.has(candidate));
+}
+
+/**
+ * Share of the *asked* terms this entry's title covers, directly or by bridge,
+ * weighted by how distinctive each term is. A bare "2018" must not carry a
+ * question the way "world" does.
+ */
+function coverageOf(entry: IndexedEntry, queryTokens: string[], synonyms: SynonymIndex): number {
+  if (queryTokens.length === 0) {
+    return 0;
+  }
+  let matched = 0;
+  let total = 0;
+  for (const token of queryTokens) {
+    const weight = idf(token);
+    total += weight;
+    if (tokenInTitle(entry, token, synonyms)) {
+      matched += weight;
+    }
+  }
+  return total === 0 ? 0 : matched / total;
+}
+
+/** The question's most distinctive term must appear, or the hit is coincidence. */
+function keyTermMatched(entry: IndexedEntry, queryTokens: string[], synonyms: SynonymIndex): boolean {
+  let key: string | null = null;
+  let best = -1;
+  for (const token of queryTokens) {
+    const weight = idf(token);
+    if (weight > best) {
+      best = weight;
+      key = token;
+    }
+  }
+  return key === null ? false : tokenInTitle(entry, key, synonyms);
+}
+
 export function expandQueryTokens(tokens: string[]): Map<string, number> {
   const weights = new Map<string, number>();
   for (const token of tokens) {
-    if (vocabulary.has(token)) {
+    if (documentFrequency.has(token)) {
       weights.set(token, 1);
       continue;
     }
@@ -307,31 +455,139 @@ async function listShardFiles(dir: string, depth = 2): Promise<string[]> {
   return files;
 }
 
+// Uncompressed: gzip costs ~210 ms per cold start, the file is ~56 MB at 28k entries.
+const INDEX_FILE = "knowledge-index.bin";
+const INDEX_VERSION = 1;
+const SYNONYM_FILE = "synonyms.json";
+const SYNONYM_WEIGHT = 0.85;
+
+interface SerializedIndex {
+  version: number;
+  builtAt: string;
+  signature: string;
+  documentFrequency: Map<string, number>;
+  entries: IndexedEntry[];
+}
+
+/** Cheap fingerprint of the shards, so a stale index is detected, not trusted. */
+function signatureOf(files: Array<{ name: string; size: number }>): string {
+  const digest = createHash("sha1");
+  for (const file of [...files].sort((a, b) => a.name.localeCompare(b.name))) {
+    digest.update(`${file.name}:${file.size}|`);
+  }
+  return digest.digest("hex");
+}
+
+async function shardFiles(dir: string): Promise<Array<{ path: string; name: string; size: number }>> {
+  const described: Array<{ path: string; name: string; size: number }> = [];
+  for (const path of await listShardFiles(dir)) {
+    if (path.endsWith(INDEX_FILE) || path.endsWith(SYNONYM_FILE)) continue;
+    try {
+      const info = await stat(path);
+      described.push({ path, name: path.slice(dir.length + 1), size: info.size });
+    } catch {
+      // A shard that vanished between listing and stat is simply skipped.
+    }
+  }
+  return described;
+}
+
+async function readShards(dir: string): Promise<LocalEntry[]> {
+  const entries: LocalEntry[] = [];
+  for (const file of await shardFiles(dir)) {
+    try {
+      const contents = await readFile(file.path, "utf8");
+      if (file.name.endsWith(".json")) {
+        const parsed = JSON.parse(contents) as unknown;
+        const list = Array.isArray(parsed) ? parsed : [parsed];
+        entries.push(...parseJsonl(list.map((item) => JSON.stringify(item)).join("\n"), file.name));
+      } else {
+        entries.push(...parseJsonl(contents, file.name));
+      }
+    } catch {
+      // Skip unreadable shards rather than failing the request.
+    }
+  }
+  return entries;
+}
+
+/**
+ * The serialised index exists because rebuilding it costs ~1.2 s per cold start:
+ * tokenising every shard, then bucketing the vocabulary. Written by
+ * `npm run knowledge:index`.
+ */
+async function readIndex(dir: string): Promise<{ entries: IndexedEntry[]; frequencies: Map<string, number> } | null> {
+  let raw: Buffer;
+  try {
+    raw = await readFile(join(dir, INDEX_FILE));
+  } catch {
+    return null;
+  }
+  let parsed: SerializedIndex;
+  try {
+    // v8's format keeps the token Sets intact and parses far faster than JSON.
+    // It is tied to the Node major version, so any mismatch falls back to shards.
+    parsed = deserialize(raw) as SerializedIndex;
+  } catch {
+    return null;
+  }
+  if (parsed?.version !== INDEX_VERSION || !Array.isArray(parsed.entries)) {
+    return null;
+  }
+  if (parsed.signature !== signatureOf(await shardFiles(dir))) {
+    return null;
+  }
+  return { entries: parsed.entries, frequencies: parsed.documentFrequency ?? new Map() };
+}
+
+export type KnowledgeSource = "index" | "shards";
+
+let lastSource: KnowledgeSource | null = null;
+
+/** Which path the last load took; surfaced by /api/health. */
+export function knowledgeLoadSource(): KnowledgeSource | null {
+  return lastSource;
+}
+
+/** Serialises the shards into a ready-to-query index next to them. */
+export async function buildKnowledgeIndex(
+  dir = knowledgeDir(),
+): Promise<{ path: string; entries: number; bytes: number; ms: number }> {
+  const started = Date.now();
+  const files = await shardFiles(dir);
+  const indexed = (await readShards(dir)).map(indexEntry);
+  buildVocabulary(indexed);
+  const payload: SerializedIndex = {
+    version: INDEX_VERSION,
+    builtAt: new Date().toISOString(),
+    signature: signatureOf(files),
+    documentFrequency,
+    entries: indexed,
+  };
+  const path = join(dir, INDEX_FILE);
+  const body = serialize(payload);
+  await writeFile(path, body);
+  cache = null;
+  return { path, entries: indexed.length, bytes: body.length, ms: Date.now() - started };
+}
+
 export async function loadLocalKnowledge(force = false): Promise<IndexedEntry[]> {
   const dir = knowledgeDir();
   if (!force && cache && cache.dir === dir && Date.now() - cache.loadedAt < CACHE_TTL_MS) {
     return cache.entries;
   }
 
-  const entries: LocalEntry[] = [];
-  for (const path of await listShardFiles(dir)) {
-    const name = path.slice(dir.length + 1);
-    try {
-      const contents = await readFile(path, "utf8");
-      if (name.endsWith(".json")) {
-        const parsed = JSON.parse(contents) as unknown;
-        const list = Array.isArray(parsed) ? parsed : [parsed];
-        entries.push(...parseJsonl(list.map((item) => JSON.stringify(item)).join("\n"), name));
-      } else {
-        entries.push(...parseJsonl(contents, name));
-      }
-    } catch {
-      // Skip unreadable shards rather than failing the request.
-    }
+  const fromIndex = await readIndex(dir);
+  if (fromIndex) {
+    setDocumentFrequency(fromIndex.frequencies, fromIndex.entries.length);
+    lastSource = "index";
+    cache = { loadedAt: Date.now(), dir, entries: fromIndex.entries };
+    return fromIndex.entries;
   }
 
-  const indexed = entries.map(indexEntry);
+  const indexed = (await readShards(dir)).map(indexEntry);
   buildVocabulary(indexed);
+  lastSource = "shards";
   cache = { loadedAt: Date.now(), dir, entries: indexed };
   return indexed;
 }
@@ -383,6 +639,8 @@ export async function searchLocalKnowledge(query: string, options: SearchOptions
   }
   const queryTokens = tokenize(query);
   const weights = expandQueryTokens(queryTokens);
+  const synonyms = await loadSynonyms(knowledgeDir());
+  addSynonyms(weights, queryTokens, synonyms);
   if (weights.size === 0) {
     return [];
   }
@@ -397,14 +655,20 @@ export async function searchLocalKnowledge(query: string, options: SearchOptions
     }
     const score = scoreWeights(entry, weights);
     if (score >= minScore) {
-      let titleMatches = 0;
-      for (const token of weights.keys()) {
-        if (entry.titleTokens.has(token)) titleMatches += 1;
-      }
-      hits.push({ ...toLocalEntry(entry), score, coverage: weights.size === 0 ? 0 : titleMatches / weights.size });
+      hits.push({
+        ...toLocalEntry(entry),
+        score,
+        coverage: coverageOf(entry, queryTokens, synonyms),
+        keyMatched: keyTermMatched(entry, queryTokens, synonyms),
+      });
     }
   }
   hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+  if (hits.length === 0 && language !== "auto") {
+    // Nothing in the asked language: bridge rather than answer nothing. The
+    // caller reports which language the answer actually came from.
+    return searchLocalKnowledge(query, { ...options, language: "auto" });
+  }
   return hits.slice(0, limit);
 }
 
@@ -478,7 +742,7 @@ export async function suggestLocalTopics(query: string, limit = 3): Promise<Topi
     // Coverage of the query, not Jaccard: a two-word title can never cover a
     // ten-word question, and Jaccard would reject every real suggestion.
     const similarity = shared / queryGrams.size;
-    if (shared >= 3 && similarity >= 0.15) {
+    if (shared >= 3 && similarity >= 0.35) {
       scored.push({ entry, similarity });
     }
   }
@@ -526,4 +790,43 @@ export function buildNoMatchAnswer(language: string, suggestions: TopicSuggestio
     }
   }
   return lines.join("\n");
+}
+
+const LANGUAGE_NAMES: Record<string, Record<string, string>> = {
+  en: { en: "English", am: "Amharic", om: "Afaan Oromoo", ti: "Tigrinya" },
+  am: { en: "እንግሊዝኛ", am: "አማርኛ", om: "አፋን ኦሮሞ", ti: "ትግርኛ" },
+  om: { en: "Ingiliffa", am: "Amaariffa", om: "Afaan Oromoo", ti: "Tigiriffa" },
+  ti: { en: "እንግሊዝኛ", am: "ኣምሓርኛ", om: "ኣፋን ኦሮሞ", ti: "ትግርኛ" },
+};
+
+/** Tells the reader the answer is quoted from another language's entry. */
+export function buildCrossLanguageNote(queryLanguage: string, answerLanguage: string): string {
+  const query = LANGUAGE_NAMES[queryLanguage] ? queryLanguage : "en";
+  const answer = LANGUAGE_NAMES[query]?.[answerLanguage] ?? answerLanguage;
+  switch (query) {
+    case "am":
+      return `ይህ መልስ ከ${answer} መዝገብ የተገኘ ነው።`;
+    case "om":
+      return `Deebiin kun galmee ${answer} irraa argame.`;
+    case "ti":
+      return `እዚ መልሲ ካብ ${answer} መዝገብ እዩ።`;
+    default:
+      return `This answer comes from an ${answer} entry.`;
+  }
+}
+
+/** Minimum title coverage before a partial hit is worth showing as a suggestion. */
+export const MIN_SUGGESTION_COVERAGE = 0.34;
+
+export function suggestFromHits(hits: LocalHit[], limit = 3): TopicSuggestion[] {
+  return hits
+    .filter((hit) => (hit.coverage ?? 0) >= MIN_SUGGESTION_COVERAGE)
+    .slice(0, limit)
+    .map(({ id, title, language, category, score }) => ({
+      id,
+      title,
+      language,
+      category,
+      score: Number(score.toFixed(2)),
+    }));
 }

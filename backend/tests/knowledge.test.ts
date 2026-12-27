@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { detectLanguageHint } from "../src/lib/devapi/text.ts";
 import {
   normalizeToken,
   buildNoMatchAnswer,
@@ -40,6 +41,16 @@ const OROMO: LocalEntry = {
   title: "Oromia",
   keywords: ["Finfinnee"],
   content: "Oromia naannoo guddaa Itoophiyaa keessatti argama.",
+  source: "test",
+};
+
+const COFFEE_AM: LocalEntry = {
+  id: "am-coffee",
+  category: "culture",
+  language: "am",
+  title: "ቡና",
+  keywords: ["coffee", "ቡና"],
+  content: "ቡና የተክል አይነትና ከዚህ ተክል የሚወጣ መጠጥ ነው። መጀመርያ የታወቀው በኢትዮጵያ ነው።",
   source: "test",
 };
 
@@ -107,9 +118,10 @@ test("searchLocalKnowledge ranks hits and honours the language filter", async ()
     ["et-coffee"],
   );
 
-  // Language filter excludes the other script entirely.
+  // The language is a preference: with no Tigrinya entry, the same question
+  // bridges to the English one rather than returning nothing.
   const tiHits = await searchLocalKnowledge("coffee ceremony", { language: "ti" });
-  assert.deepEqual(tiHits, []);
+  assert.deepEqual(tiHits.map((hit) => hit.id), ["et-coffee"]);
 
   // Limit is respected.
   const limited = await searchLocalKnowledge("coffee jebena roasted", { limit: 1 });
@@ -164,6 +176,32 @@ test("hits report how much of the query the title covers", async () => {
 
   const weak = await searchLocalKnowledge("cup final 2018 world", { language: "en" });
   assert.ok((weak[0]?.coverage ?? 0) < 0.5, "a stray keyword match must not look confident");
+});
+
+test("detectLanguageHint separates Tigrinya, Amharic and Oromo", () => {
+  assert.equal(detectLanguageHint("ቡን እንታይ እዩ?"), "ti");
+  assert.equal(detectLanguageHint("ቡና ምንድን ነው?"), "am");
+  assert.equal(detectLanguageHint("Oromiyaa maal fa'a?"), "om");
+  assert.equal(detectLanguageHint("What is teff?"), "en");
+});
+
+test("synonyms bridge a query into another language's entries", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "minch-kb-"));
+  await writeFile(join(dir, "packs.jsonl"), `${JSON.stringify(COFFEE_AM)}\n`, "utf8");
+  await writeFile(
+    join(dir, "synonyms.json"),
+    JSON.stringify([{ concept: "coffee", en: ["coffee"], am: ["ቡና"], om: ["buna"], ti: ["ቡን"] }]),
+    "utf8",
+  );
+  process.env.MINCH_BUILTIN_KNOWLEDGE_DIR = dir;
+  resetKnowledgeCache();
+
+  const oromo = await searchLocalKnowledge("buna", { language: "om" });
+  assert.equal(oromo[0]?.id, "am-coffee");
+  assert.equal(oromo[0]?.coverage, 1, "a bridged match still covers the whole question");
+
+  const tigrinya = await searchLocalKnowledge("ቡን", { language: "ti" });
+  assert.equal(tigrinya[0]?.id, "am-coffee");
 });
 
 test("suggestLocalTopics surfaces close articles for a misspelled query", async () => {

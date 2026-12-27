@@ -46,3 +46,6 @@ dataset/train_minch_multilingual.jsonl
 # Vercel CLI link metadata
 .vercel
 .env*
+
+# Built by `npm run knowledge:index` (prebuild); 56 MB at 28k entries.
+backend/knowledge/knowledge-index.bin

@@ -29,13 +29,21 @@ export type DetectedLanguage = "am" | "ti" | "om" | "en";
  * Script-based guess only. Amharic and Tigrinya share Ge'ez script, so Ge'ez
  * text defaults to Amharic unless Tigrinya-specific lexicon markers appear.
  */
-const OROMO_MARKERS =
-  /\b(maal|maali|maaliif|fa'a|faa|jira|keessa|irra|akkam|akkamitti|eenyu|eessa|yoom|nuti|isaan|miti|dha|naannoo|godina|magaalaa|guddaa|keessatti)\b/i;
+// \b is defined against ASCII word characters, so it never matches inside
+// Ethiopic script ("እዩ" would never register a boundary). Use explicit
+// non-letter lookarounds instead.
+const boundary = (alternatives: string) =>
+  new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${alternatives})(?:[^\\p{L}\\p{N}]|$)`, "iu");
+
+const OROMO_MARKERS = boundary(
+  "maal|maali|maaliif|fa'a|faa|jira|keessa|irra|akkam|akkamitti|eenyu|eessa|yoom|nuti|isaan|miti|dha|naannoo|godina|magaalaa|guddaa|keessatti",
+);
+const TIGRINYA_MARKERS = boundary("እዩ|እያ|ኣብ|ናይ|ከም|ዝኾነ|እንታይ|ከመይ|ኣሎ|የለን|እንታይ");
 
 export function detectLanguageHint(text: string): DetectedLanguage {
   const { geez, latin } = countScripts(text);
   if (geez > latin) {
-    return /\b(እዩ|እያ|ኣብ|ናይ|ከም|ዝኾነ)\b/.test(text) ? "ti" : "am";
+    return TIGRINYA_MARKERS.test(text) ? "ti" : "am";
   }
   // Oromo is written in Latin script, so script counting alone calls it English
   // and then the language filter hides every Oromo entry.
