@@ -359,6 +359,14 @@ Shards are written with a SHA-256 of the *uncompressed* JSONL, verified on the
 device while streaming. A pack is only searchable after the checksum matches, so
 an interrupted download leaves the previous revision intact.
 
+URL mode defaults to `proxy` (never expires) and falls back automatically when a
+public base URL is missing. Add `?presign=1` to the manifest request to hand
+clients pre-signed R2 URLs instead — verified working, and it keeps pack
+bandwidth off the Vercel function. Presigned URLs expire after one hour, so only
+serve them to clients that re-read the manifest on each sync. A bucket with
+public access disabled (the default) rejects unsigned object GETs, so `public`
+mode requires an `R2_PUBLIC_BASE_URL` you control.
+
 ### Postgres + pgvector
 
 ```bash
