@@ -16,6 +16,7 @@ import { readManifest, storePack, writeManifest } from "@/lib/r2-packs";
 
 const EXCHANGE_PREFIX = "memory/exchanges/";
 const RATING_PREFIX = "memory/ratings/";
+const UNANSWERED_PREFIX = "memory/unanswered/";
 export const LEARNED_PACK_ID = "memory-learned";
 
 export interface ExchangeRecord {
@@ -80,6 +81,24 @@ export async function recordExchange(record: ExchangeRecord): Promise<boolean> {
   return putJson(key, record);
 }
 
+export interface UnansweredRecord {
+  ts: string;
+  messageId: string;
+  conversationId: string;
+  question: string;
+  language: string;
+  suggestions: Array<{ id: string; title: string }>;
+}
+
+/**
+ * Questions the packs could not answer. This is the demand signal for the next
+ * ingestion run: what people actually asked for and we did not have.
+ */
+export async function recordUnanswered(record: UnansweredRecord): Promise<boolean> {
+  const key = `${UNANSWERED_PREFIX}${dayKey(record.ts)}/${record.messageId}.json`;
+  return putJson(key, record);
+}
+
 export async function recordRating(record: RatingRecord): Promise<boolean> {
   const key = `${RATING_PREFIX}${dayKey(record.ts)}/${record.messageId}.json`;
   return putJson(key, record);
@@ -134,7 +153,8 @@ export async function promoteMemory(options: { limit?: number } = {}): Promise<P
       skipped += 1;
       continue;
     }
-    if (exchange.answer.length < 120 || exchange.question.length < 8 || REFUSAL.test(exchange.answer)) {
+    // A one-line cloud answer is still worth keeping; anything shorter is noise.
+    if (exchange.answer.length < 60 || exchange.question.length < 8 || REFUSAL.test(exchange.answer)) {
       skipped += 1;
       continue;
     }

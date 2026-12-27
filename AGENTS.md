@@ -64,6 +64,28 @@ scanned linearly, which is fine at ~10k entries (200 ms warm) but dies near 1M
 (1 GB bundle, seconds per query). Beyond that the server needs Postgres FTS and
 the full corpus belongs on devices, which already index with SQLite FTS4.
 
+## Answering and the no-match path
+
+`searchLocalKnowledge` normalises before scoring: Ethiopic homophones fold
+(ሐ/ሀ, ጸ/ፀ, ዐ/አ), Amharic prefixes (የ/በ/ለ/ከ) and plurals (ዎች) are stripped when a
+real stem remains, and question words in am/om/ti are stopwords. Tokens that miss
+exactly are matched against the corpus vocabulary by bounded edit distance (1 for
+short tokens, 2 for longer), discounted to 0.75 so a typo never outranks a real
+match. Do not add vowel collapsing: it turned "coffee" into "coffe".
+
+Confidence needs both a score and title coverage. Score alone let "Who won the
+2018 World Cup final?" answer from a "2027 Ethiopian Cup" article because the
+word "cup" matched a title; `coverage` (share of query terms in the title) must
+be >= 0.5. `MINCH_KNOWLEDGE_FIRST` (default on) answers from packs when confident;
+`MINCH_KNOWLEDGE_CONFIDENCE` (default 2) is the score floor.
+
+When nothing is confident and no provider is configured, `/api/chat` returns 200
+with `finishReason: "no_match"`, a refusal in the asker's language, and up to
+three `suggestions` (partial token hits first, trigram similarity as a last
+resort). The question is logged to R2 under `memory/unanswered/<date>/` — that is
+the demand signal for the next ingestion run. `/api/v1` already answered such
+queries with a 200 refusal, so only the chat route needed this.
+
 ## Learning from conversations
 
 Every answered turn is written to R2 under `memory/exchanges/<date>/<messageId>.json`,

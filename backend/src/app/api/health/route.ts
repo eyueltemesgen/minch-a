@@ -23,6 +23,10 @@ export async function GET(): Promise<NextResponse> {
         reachable: databaseReachable,
       },
       rag: { enabled: env.MINCH_RAG_ENABLED },
+      knowledge: {
+        first: env.MINCH_KNOWLEDGE_FIRST,
+        confidence: env.MINCH_KNOWLEDGE_CONFIDENCE,
+      },
       telegram: { configured: Boolean(env.TELEGRAM_BOT_TOKEN) },
       mockProvider: env.MINCH_ENABLE_MOCK_PROVIDER,
       time: new Date().toISOString(),

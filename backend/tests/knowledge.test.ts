@@ -4,13 +4,16 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import {
+  normalizeToken,
+  buildNoMatchAnswer,
   buildKnowledgeAnswer,
+  suggestLocalTopics,
   formatKnowledgeContext,
   loadLocalKnowledge,
   resetKnowledgeCache,
@@ -30,6 +33,16 @@ const AMHARIC: LocalEntry = {
   source: "test",
 };
 
+const OROMO: LocalEntry = {
+  id: "or-region",
+  category: "geography",
+  language: "om",
+  title: "Oromia",
+  keywords: ["Finfinnee"],
+  content: "Oromia naannoo guddaa Itoophiyaa keessatti argama.",
+  source: "test",
+};
+
 const ENGLISH: LocalEntry = {
   id: "et-coffee",
   category: "culture",
@@ -40,10 +53,21 @@ const ENGLISH: LocalEntry = {
   source: "test",
 };
 
-test("tokenize keeps Ge'ez words and drops punctuation and stopwords", () => {
-  assert.deepEqual(tokenize("የኢትዮጵያ ዋና ከተማ ማን ነው?"), ["የኢትዮጵያ", "ዋና", "ከተማ", "ማን", "ነው"]);
+test("tokenize folds Amharic prefixes and drops question words", () => {
+  assert.deepEqual(tokenize("የኢትዮጵያ ዋና ከተማ ማን ነው?"), ["ኢትዮጵያ", "ዋና", "ከተማ"]);
   assert.deepEqual(tokenize("What is the coffee ceremony?"), ["coffee", "ceremony"]);
   assert.deepEqual(tokenize("a"), []);
+});
+
+test("tokenize keeps ከተማ intact and folds homophone letters", () => {
+  assert.deepEqual(tokenize("ከተማ"), ["ከተማ"], "the ከ prefix must not eat a real stem");
+  assert.equal(normalizeToken("ሐዲስ"), normalizeToken("ሀዲስ"));
+  assert.equal(normalizeToken("ጸሐይ"), normalizeToken("ፀሐይ"));
+});
+
+test("tokenize drops Oromo and Tigrinya question words, apostrophes included", () => {
+  assert.deepEqual(tokenize("Oromiyaa maal fa'a?"), ["oromiyaa"]);
+  assert.deepEqual(tokenize("እንታይ እዩ ቡና?"), ["ቡና"]);
 });
 
 test("scoreEntry weights title and keywords above body text", () => {
@@ -51,6 +75,16 @@ test("scoreEntry weights title and keywords above body text", () => {
   const bodyOnly = scoreEntry(ENGLISH, tokenize("roasted"));
   assert.ok(titleMatch > bodyOnly, `${titleMatch} should beat ${bodyOnly}`);
   assert.equal(scoreEntry(ENGLISH, []), 0);
+});
+
+test("searchLocalKnowledge matches a differently spelled Oromo question", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "minch-kb-"));
+  await writeFile(join(dir, "packs.jsonl"), `${JSON.stringify(OROMO)}\n`, "utf8");
+  process.env.MINCH_BUILTIN_KNOWLEDGE_DIR = dir;
+  resetKnowledgeCache();
+
+  const hits = await searchLocalKnowledge("Oromiyaa maal fa'a?", { language: "om" });
+  assert.equal(hits[0]?.id, "or-region", "Oromiyaa should reach the Oromia entry");
 });
 
 test("searchLocalKnowledge ranks hits and honours the language filter", async () => {
@@ -84,6 +118,18 @@ test("searchLocalKnowledge ranks hits and honours the language filter", async ()
   resetKnowledgeCache();
 });
 
+test("loadLocalKnowledge reads shards in subdirectories", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "minch-kb-"));
+  await mkdir(join(dir, "generated"), { recursive: true });
+  await writeFile(join(dir, "root.jsonl"), `${JSON.stringify(ENGLISH)}\n`, "utf8");
+  await writeFile(join(dir, "generated", "wiki.jsonl"), `${JSON.stringify(OROMO)}\n`, "utf8");
+  process.env.MINCH_BUILTIN_KNOWLEDGE_DIR = dir;
+  resetKnowledgeCache();
+
+  const entries = await loadLocalKnowledge();
+  assert.deepEqual(entries.map((entry) => entry.id).sort(), ["et-coffee", "or-region"]);
+});
+
 test("searchLocalKnowledge returns nothing when the directory is missing", async () => {
   process.env.MINCH_BUILTIN_KNOWLEDGE_DIR = join(tmpdir(), "minch-does-not-exist-xyz");
   resetKnowledgeCache();
@@ -105,6 +151,38 @@ test("malformed lines are skipped, not fatal", async () => {
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.id, "et-capital");
   resetKnowledgeCache();
+});
+
+test("hits report how much of the query the title covers", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "minch-kb-"));
+  await writeFile(join(dir, "packs.jsonl"), `${JSON.stringify(OROMO)}\n${JSON.stringify(ENGLISH)}\n`, "utf8");
+  process.env.MINCH_BUILTIN_KNOWLEDGE_DIR = dir;
+  resetKnowledgeCache();
+
+  const strong = await searchLocalKnowledge("Oromia", { language: "om" });
+  assert.equal(strong[0]?.coverage, 1);
+
+  const weak = await searchLocalKnowledge("cup final 2018 world", { language: "en" });
+  assert.ok((weak[0]?.coverage ?? 0) < 0.5, "a stray keyword match must not look confident");
+});
+
+test("suggestLocalTopics surfaces close articles for a misspelled query", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "minch-kb-"));
+  await writeFile(join(dir, "packs.jsonl"), `${JSON.stringify(OROMO)}\n`, "utf8");
+  process.env.MINCH_BUILTIN_KNOWLEDGE_DIR = dir;
+  resetKnowledgeCache();
+
+  const suggestions = await suggestLocalTopics("Oromiaa", 3);
+  assert.equal(suggestions[0]?.id, "or-region");
+});
+
+test("buildNoMatchAnswer answers in the language that was asked", () => {
+  const english = buildNoMatchAnswer("en", []);
+  assert.match(english, /verified offline entry/);
+
+  const amharic = buildNoMatchAnswer("am", [{ id: "x", title: "ቡና", language: "am", category: "culture", score: 1 }]);
+  assert.match(amharic, /አልተገኘም/);
+  assert.match(amharic, /ቡና/);
 });
 
 test("buildKnowledgeAnswer attributes each passage", () => {

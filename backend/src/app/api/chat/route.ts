@@ -6,12 +6,14 @@ import { getEnv } from "@/lib/env";
 import { UI_LANGUAGES } from "@/lib/language";
 import { CAPABILITIES, buildSystemPrompt } from "@/lib/prompt";
 import {
+  buildNoMatchAnswer,
+  suggestLocalTopics,
   buildKnowledgeAnswer,
   formatKnowledgeContext as formatLocalKnowledgeContext,
   searchLocalKnowledge,
 } from "@/lib/devapi/local-knowledge";
 import { detectLanguageHint } from "@/lib/devapi/text";
-import { recordExchange } from "@/lib/devapi/memory";
+import { recordExchange, recordUnanswered } from "@/lib/devapi/memory";
 import { clientKeyFromHeaders, rateLimit } from "@/lib/rate-limit";
 import { formatKnowledgeContext, retrieveKnowledge } from "@/lib/rag";
 import { SSE_HEADERS, sseEvent } from "@/lib/sse";
@@ -29,6 +31,10 @@ export const maxDuration = 60;
 
 /** Label used when an answer comes from downloaded packs, not from a model. */
 const OFFLINE_PROVIDER = "local_knowledge_offline";
+const NO_MATCH_PROVIDER = "local_knowledge_nomatch";
+
+/** Thrown to answer from knowledge on purpose, not because a provider failed. */
+class KnowledgeFirst extends Error {}
 
 const requestSchema = z.object({
   messages: z
@@ -130,22 +136,96 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   // Every failure path below can still answer from the bundled knowledge
   // shards; only give up when there is nothing to say.
-  const localHits = await searchLocalKnowledge(lastUserMessage.content, {
-    language:
-      payload.language === "auto"
-        ? detectLanguageHint(lastUserMessage.content)
-        : payload.language,
+  const queryLanguage =
+    payload.language === "auto" ? detectLanguageHint(lastUserMessage.content) : payload.language;
+  let localHits = await searchLocalKnowledge(lastUserMessage.content, {
+    language: queryLanguage,
     limit: 4,
   });
-  const offlineAnswer = (): string => (localHits.length > 0 ? buildKnowledgeAnswer(localHits) : "");
-
-  if (buildProviderConfigs().length === 0 && localHits.length === 0) {
-    return errorResponse(new ProviderChainError([]));
+  if (localHits.length === 0 && payload.language === "auto") {
+    // A wrong guess about the language must not cost the answer.
+    localHits = await searchLocalKnowledge(lastUserMessage.content, { language: "auto", limit: 4 });
   }
+  const offlineAnswer = (): string => (localHits.length > 0 ? buildKnowledgeAnswer(localHits) : "");
+  const env = getEnv();
+  const topHit = localHits[0];
+  // Score alone is not enough: "Who won the 2018 World Cup final?" scored 3 by
+  // matching the word "cup" in an Ethiopian Cup article. Require the title to
+  // carry at least half of the question's terms.
+  const answerFromKnowledge =
+    env.MINCH_KNOWLEDGE_FIRST &&
+    (topHit?.score ?? 0) >= env.MINCH_KNOWLEDGE_CONFIDENCE &&
+    (topHit?.coverage ?? 0) >= 0.5;
+  const hasProvider = buildProviderConfigs().length > 0;
 
   const conversationId = payload.conversationId ?? randomUUID();
   const assistantMessageId = randomUUID();
   const startedAt = Date.now();
+
+  if (!hasProvider && !answerFromKnowledge) {
+    // Partial token hits make better suggestions than character trigrams; the
+    // trigram pass is the last resort for questions nothing overlaps at all.
+    const suggestions =
+      localHits.length > 0
+        ? localHits.slice(0, 3).map(({ id, title, language, category, score }) => ({
+            id,
+            title,
+            language,
+            category,
+            score: Number(score.toFixed(2)),
+          }))
+        : await suggestLocalTopics(lastUserMessage.content, 3);
+    const answer = buildNoMatchAnswer(queryLanguage, suggestions);
+    const latencyMs = Date.now() - startedAt;
+    const payloadOut = {
+      conversationId,
+      messageId: assistantMessageId,
+      text: answer,
+      provider: NO_MATCH_PROVIDER,
+      model: "local-knowledge",
+      usage: null,
+      finishReason: "no_match",
+      latencyMs,
+      unanswered: true,
+      suggestions,
+    };
+    void recordUnanswered({
+      ts: new Date(startedAt).toISOString(),
+      messageId: assistantMessageId,
+      conversationId,
+      question: lastUserMessage.content,
+      language: queryLanguage,
+      suggestions: suggestions.map(({ id, title }) => ({ id, title })),
+    });
+
+    if (!payload.stream) {
+      return NextResponse.json(payloadOut, { headers: { "Cache-Control": "no-store" } });
+    }
+
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const send = (event: string, data: unknown) =>
+          controller.enqueue(encoder.encode(sseEvent(event, data)));
+        send("ready", {
+          conversationId,
+          messageId: assistantMessageId,
+          language: payload.language,
+        });
+        send("meta", {
+          provider: NO_MATCH_PROVIDER,
+          providerLabel: "Offline knowledge packs",
+          model: "local-knowledge",
+        });
+        for (const piece of answer.match(/[\s\S]{1,400}/g) ?? []) {
+          send("delta", { text: piece });
+        }
+        send("done", payloadOut);
+        controller.close();
+      },
+    });
+    return new Response(body, { headers: SSE_HEADERS });
+  }
 
   let knowledgeContext = "";
   if (payload.useKnowledge || payload.capabilities.includes("deep-research")) {
@@ -188,6 +268,9 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   if (!payload.stream) {
     try {
+      if (answerFromKnowledge) {
+        throw new KnowledgeFirst();
+      }
       const result = await completeChat(
         {
           ...generationRequest,
@@ -263,7 +346,7 @@ export async function POST(request: NextRequest): Promise<Response> {
           finishReason: "stop",
           latencyMs,
           persisted,
-          degraded: describeError(error).code,
+          ...(error instanceof KnowledgeFirst ? {} : { degraded: describeError(error).code }),
         },
         { headers: { "Cache-Control": "no-store" } },
       );
@@ -290,6 +373,10 @@ export async function POST(request: NextRequest): Promise<Response> {
       const signal = request.signal
         ? AbortSignal.any([request.signal, timeoutSignal])
         : timeoutSignal;
+
+      if (answerFromKnowledge) {
+        throw new KnowledgeFirst();
+      }
 
       let text = "";
       let providerId = "";
@@ -393,7 +480,7 @@ export async function POST(request: NextRequest): Promise<Response> {
             usage: null,
             latencyMs,
             persisted,
-            degraded: describeError(error).code,
+            ...(error instanceof KnowledgeFirst ? {} : { degraded: describeError(error).code }),
           });
           return;
         }

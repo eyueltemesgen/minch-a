@@ -29,10 +29,18 @@ export type DetectedLanguage = "am" | "ti" | "om" | "en";
  * Script-based guess only. Amharic and Tigrinya share Ge'ez script, so Ge'ez
  * text defaults to Amharic unless Tigrinya-specific lexicon markers appear.
  */
+const OROMO_MARKERS =
+  /\b(maal|maali|maaliif|fa'a|faa|jira|keessa|irra|akkam|akkamitti|eenyu|eessa|yoom|nuti|isaan|miti|dha|naannoo|godina|magaalaa|guddaa|keessatti)\b/i;
+
 export function detectLanguageHint(text: string): DetectedLanguage {
   const { geez, latin } = countScripts(text);
   if (geez > latin) {
     return /\b(እዩ|እያ|ኣብ|ናይ|ከም|ዝኾነ)\b/.test(text) ? "ti" : "am";
+  }
+  // Oromo is written in Latin script, so script counting alone calls it English
+  // and then the language filter hides every Oromo entry.
+  if (OROMO_MARKERS.test(text)) {
+    return "om";
   }
   return "en";
 }

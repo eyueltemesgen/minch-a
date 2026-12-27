@@ -43,6 +43,15 @@ const EnvSchema = z.object({
 
   DATABASE_URL: optionalString,
 
+  // Knowledge answers when a hit is at least this strong (3 = title/keyword
+  // match). Below it the provider — local or the opt-in cloud fallback — answers.
+  MINCH_KNOWLEDGE_FIRST: z.preprocess(
+    (value) => (value === undefined || value === "" ? true : value === true || value === "true" || value === "1"),
+    z.boolean(),
+  ),
+  // 2 = any title/keyword match; a fuzzy (typo) title match scores 2.25.
+  MINCH_KNOWLEDGE_CONFIDENCE: z.coerce.number().min(0).max(10).default(2),
+
   MINCH_RAG_ENABLED: booleanFlag,
   MINCH_RAG_TOP_K: z.coerce.number().int().min(1).max(20).default(4),
 
