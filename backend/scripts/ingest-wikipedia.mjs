@@ -233,8 +233,11 @@ async function main() {
     console.log(`${lang}: listing titles${SEARCH ? ` for "${SEARCH}"` : ""}`);
     const titles = await listTitles(lang, LIMIT);
     console.log(`${lang}: ${titles.length} titles, fetching intros`);
-    const { entries, skipped } = await fetchEntries(lang, titles);
-    console.log(`${lang}: kept ${entries.length} (skipped short=${skipped.short}, missing=${skipped.redirect})`);
+    const { entries: fetched, skipped } = await fetchEntries(lang, titles);
+    // Pagination can hand back the same page twice when an article is moved
+    // mid-crawl; duplicate ids would be silently dropped at publish time.
+    const entries = [...new Map(fetched.map((entry) => [entry.id, entry])).values()];
+    console.log(`${lang}: kept ${entries.length} (skipped short=${skipped.short}, missing=${skipped.redirect}, dupes=${fetched.length - entries.length})`);
 
     for (let start = 0; start < entries.length; start += SHARD) {
       const chunk = entries.slice(start, start + SHARD);
