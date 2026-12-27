@@ -30,7 +30,28 @@ const STOPWORDS = new Set([
   "of", "to", "in", "on", "a", "an", "do", "does", "with", "about", "tell", "me",
 ]);
 
-let cache: { loadedAt: number; dir: string; entries: LocalEntry[] } | null = null;
+/**
+ * Pre-tokenised view of an entry. The corpus is scored on every request, so
+ * tokenising 20 MB of text per query is the difference between 5 ms and 500 ms.
+ */
+interface IndexedEntry extends LocalEntry {
+  titleTokens: Set<string>;
+  keywordTokens: Set<string>;
+  categoryTokens: Set<string>;
+  contentTokens: Set<string>;
+}
+
+function indexEntry(entry: LocalEntry): IndexedEntry {
+  return {
+    ...entry,
+    titleTokens: new Set(tokenize(entry.title)),
+    keywordTokens: new Set(entry.keywords.flatMap((keyword) => tokenize(keyword))),
+    categoryTokens: new Set(tokenize(entry.category)),
+    contentTokens: new Set(tokenize(entry.content)),
+  };
+}
+
+let cache: { loadedAt: number; dir: string; entries: IndexedEntry[] } | null = null;
 
 export function knowledgeDir(): string {
   return resolve(process.env.MINCH_BUILTIN_KNOWLEDGE_DIR?.trim() || "knowledge");
@@ -82,7 +103,7 @@ function parseJsonl(contents: string, source: string): LocalEntry[] {
   return entries;
 }
 
-export async function loadLocalKnowledge(force = false): Promise<LocalEntry[]> {
+export async function loadLocalKnowledge(force = false): Promise<IndexedEntry[]> {
   const dir = knowledgeDir();
   if (!force && cache && cache.dir === dir && Date.now() - cache.loadedAt < CACHE_TTL_MS) {
     return cache.entries;
@@ -120,18 +141,20 @@ export async function loadLocalKnowledge(force = false): Promise<LocalEntry[]> {
     }
   }
 
-  cache = { loadedAt: Date.now(), dir, entries };
-  return entries;
+  const indexed = entries.map(indexEntry);
+  cache = { loadedAt: Date.now(), dir, entries: indexed };
+  return indexed;
 }
 
-export function scoreEntry(entry: LocalEntry, tokens: string[]): number {
+export function scoreEntry(entry: LocalEntry | IndexedEntry, tokens: string[]): number {
   if (tokens.length === 0) {
     return 0;
   }
-  const title = new Set(tokenize(entry.title));
-  const keywords = new Set(entry.keywords.flatMap((keyword) => tokenize(keyword)));
-  const category = new Set(tokenize(entry.category));
-  const content = new Set(tokenize(entry.content));
+  const indexed = "titleTokens" in entry ? entry : indexEntry(entry);
+  const title = indexed.titleTokens;
+  const keywords = indexed.keywordTokens;
+  const category = indexed.categoryTokens;
+  const content = indexed.contentTokens;
 
   let score = 0;
   for (const token of tokens) {

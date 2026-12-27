@@ -16,6 +16,7 @@ const rawEntrySchema = z.object({
   title: z.string().min(1).max(300),
   keywords: z.union([z.array(z.string()), z.string()]).optional(),
   content: z.string().min(1).max(20_000),
+  attribution: z.string().max(300).optional(),
 });
 
 export interface NormalizedEntry {
@@ -25,6 +26,7 @@ export interface NormalizedEntry {
   title: string;
   keywords: string[];
   content: string;
+  attribution?: string;
 }
 
 export interface ManifestPack {
@@ -94,9 +96,11 @@ export function normalizeEntries(input: unknown): NormalizedEntry[] {
           .map((keyword) => keyword.trim())
           .filter(Boolean);
     const language = languageSchema.catch("auto").parse((value.language ?? "auto").toLowerCase());
+    const attribution = value.attribution?.trim();
     entries.push({
       id,
       category: (value.category ?? "general").trim() || "general",
+      ...(attribution ? { attribution } : {}),
       language,
       title: value.title.trim(),
       keywords: keywords

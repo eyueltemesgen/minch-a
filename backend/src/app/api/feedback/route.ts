@@ -3,6 +3,7 @@ import { z } from "zod";
 import { storeFeedback } from "@/lib/conversation-store";
 import { UI_LANGUAGES } from "@/lib/language";
 import { databaseConfigured } from "@/lib/prisma";
+import { recordRating } from "@/lib/devapi/memory";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,6 +46,21 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const result = await storeFeedback(parsed.data);
+
+  // Without Postgres the rating still matters: it is the signal that promotes a
+  // conversation into the learned pack. Store it beside the exchange in R2.
+  if (!result.stored && parsed.data.messageId) {
+    const stored = await recordRating({
+      ts: new Date().toISOString(),
+      messageId: parsed.data.messageId,
+      rating: parsed.data.rating,
+      comment: parsed.data.comment,
+    });
+    if (stored) {
+      return NextResponse.json({ stored: true, storage: "r2" }, { status: 201 });
+    }
+  }
+
   if (!result.stored) {
     return NextResponse.json(
       {

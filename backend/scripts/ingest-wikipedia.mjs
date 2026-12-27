@@ -1,0 +1,264 @@
+#!/usr/bin/env node
+/**
+ * Builds knowledge shards from Wikipedia and (optionally) publishes them to R2.
+ *
+ *   node scripts/ingest-wikipedia.mjs --langs am,om,ti
+ *   node scripts/ingest-wikipedia.mjs --lang en --search Ethiopia --limit 5000 --publish
+ *
+ * Content is CC BY-SA 4.0; every entry carries an attribution line with its
+ * source URL. Requests are serialised with a delay and a descriptive user agent
+ * because Wikimedia's API policy requires both.
+ */
+import { mkdirSync, writeFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const args = process.argv.slice(2);
+const flag = (name, fallback) => {
+  const index = args.indexOf(`--${name}`);
+  return index === -1 ? fallback : args[index + 1];
+};
+const has = (name) => args.includes(`--${name}`);
+
+const LANGS = (flag("langs", "am,om,ti") || "am,om,ti").split(",").filter(Boolean);
+const SEARCH = flag("search", "");
+const LIMIT = Number(flag("limit", "0")) || 0;
+const OUT = flag("out", "knowledge/generated");
+const SHARD = Number(flag("shard", "5000"));
+const PACK = Number(flag("pack", "800"));
+const API = flag("api", "https://minchai-api.vercel.app");
+const TOKEN = process.env.MINCH_ADMIN_TOKEN || flag("token", "");
+const PUBLISH = has("publish");
+const MIN_CHARS = 80;
+const MAX_CONTENT = 1400;
+const UA = "MinchAI-Ingest/1.0 (https://minchai-api.vercel.app; offline knowledge packs)";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function api(params, lang, attempt = 0) {
+  const url = new URL(`https://${lang}.wikipedia.org/w/api.php`);
+  url.search = new URLSearchParams({ format: "json", formatversion: "2", ...params }).toString();
+  try {
+    const response = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" } });
+    if (response.status === 429 || response.status >= 500) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    return await response.json();
+  } catch (error) {
+    if (attempt >= 4) {
+      throw error;
+    }
+    await sleep(1000 * 2 ** attempt);
+    return api(params, lang, attempt + 1);
+  }
+}
+
+async function listTitles(lang, limit) {
+  const titles = [];
+  if (SEARCH) {
+    let offset = 0;
+    while (titles.length < (limit || 10_000)) {
+      const data = await api(
+        { action: "query", list: "search", srsearch: SEARCH, srlimit: "500", sroffset: String(offset) },
+        lang,
+      );
+      const batch = data.query?.search ?? [];
+      if (batch.length === 0) break;
+      titles.push(...batch.map((row) => row.title));
+      offset += batch.length;
+      await sleep(250);
+      if (data.continue?.sroffset === undefined) break;
+      offset = data.continue.sroffset;
+    }
+    return titles;
+  }
+
+  let apcontinue;
+  while (!limit || titles.length < limit) {
+    const data = await api(
+      { action: "query", list: "allpages", apnamespace: "0", aplimit: "500", ...(apcontinue ? { apcontinue } : {}) },
+      lang,
+    );
+    const batch = data.query?.allpages ?? [];
+    titles.push(...batch.map((row) => row.title));
+    if (!data.continue?.apcontinue) break;
+    apcontinue = data.continue.apcontinue;
+    await sleep(250);
+  }
+  return limit ? titles.slice(0, limit) : titles;
+}
+
+function sentenceCount(text) {
+  const ends = text.match(/[.!?።፧]/g);
+  return ends ? ends.length : 0;
+}
+
+function cleanCategory(raw) {
+  return raw
+    .replace(/^(Category|ክፍል|መደብ|ምድብ|Ramaddii|Gosoota)\s*:/i, "")
+    .replace(/_/g, " ")
+    .trim()
+    .slice(0, 80);
+}
+
+function buildEntry(lang, page) {
+  const extract = String(page.extract ?? "").replace(/\s+/g, " ").trim();
+  if (extract.length < MIN_CHARS) return null;
+  if (/may refer to|refers to the following|disambiguation/i.test(extract) && extract.length < 400) return null;
+  // A single sentence is acceptable when it is substantial; pure dictionary
+  // stubs ("X is a village") are not worth a retrieval slot.
+  if (sentenceCount(extract) < 2 && extract.length < 200) return null;
+
+  const categories = (page.categories ?? [])
+    .map((category) => cleanCategory(String(category.title ?? "")))
+    .filter((name) => name && !/disambiguation|stub|articles|pages/i.test(name));
+
+  const title = String(page.title ?? "").trim();
+  const keywords = [
+    ...new Set(
+      title
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter((word) => word.length > 2)
+        .concat(categories.slice(0, 3)),
+    ),
+  ].slice(0, 8);
+
+  const content = extract.length > MAX_CONTENT
+    ? `${extract.slice(0, extract.lastIndexOf(" ", MAX_CONTENT) || MAX_CONTENT)}…`
+    : extract;
+
+  return {
+    id: `wiki-${lang}-${page.pageid}`,
+    category: categories[0] ?? "encyclopedia",
+    language: lang,
+    title,
+    keywords,
+    content,
+    attribution: `Wikipedia (${lang}) · CC BY-SA 4.0 · https://${lang}.wikipedia.org/?curid=${page.pageid}`,
+  };
+}
+
+async function fetchEntries(lang, titles) {
+  const entries = [];
+  const skipped = { short: 0, redirect: 0 };
+  for (let index = 0; index < titles.length; index += 20) {
+    const batch = titles.slice(index, index + 20);
+    const data = await api(
+      {
+        action: "query",
+        prop: "extracts|categories",
+        exintro: "1",
+        explaintext: "1",
+        exlimit: "20",
+        cllimit: "10",
+        redirects: "1",
+        titles: batch.join("|"),
+      },
+      lang,
+    );
+    for (const page of data.query?.pages ?? []) {
+      const entry = buildEntry(lang, page);
+      if (entry) entries.push(entry);
+      else if (page.extract) skipped.short += 1;
+      else skipped.redirect += 1;
+    }
+    await sleep(220);
+    if ((index / 20) % 25 === 0) {
+      process.stdout.write(`  ${lang}: ${entries.length} kept / ${index + batch.length} scanned\n`);
+    }
+  }
+  return { entries, skipped };
+}
+
+async function postPack(id, entries, lang) {
+  const body = JSON.stringify({
+    action: "upload_pack",
+    id,
+    title: `Wikipedia ${lang} · ${id}`,
+    language: lang,
+    gzip: true,
+    entries,
+  });
+  const response = await fetch(`${API}/api/r2/packs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` },
+    body,
+  });
+  if (!response.ok) {
+    throw new Error(`publish ${id} failed: HTTP ${response.status} ${(await response.text()).slice(0, 200)}`);
+  }
+  const data = await response.json();
+  return data.pack;
+}
+
+async function publishShards() {
+  const shards = readdirSync(OUT).filter((name) => name.endsWith(".jsonl")).sort();
+  if (shards.length === 0) {
+    throw new Error(`no shards in ${OUT}; run ingestion first`);
+  }
+  let packs = 0;
+  for (const name of shards) {
+    const entries = readFileSync(join(OUT, name), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+    const lang = entries[0]?.language ?? "auto";
+    for (let start = 0; start < entries.length; start += PACK) {
+      const chunk = entries.slice(start, start + PACK);
+      const id = `${name.replace(/\.jsonl$/, "")}-${String(start / PACK).padStart(3, "0")}`;
+      await postPack(id, chunk, lang);
+      packs += 1;
+      process.stdout.write(`  published ${id} (${chunk.length})\n`);
+    }
+  }
+  console.log(`published ${packs} packs to ${API}`);
+}
+
+async function main() {
+  mkdirSync(OUT, { recursive: true });
+  if ((PUBLISH || has("publish-only")) && !TOKEN) {
+    throw new Error("--publish needs MINCH_ADMIN_TOKEN");
+  }
+  if (has("publish-only")) {
+    await publishShards();
+    return;
+  }
+
+  const totals = {};
+  for (const lang of LANGS) {
+    const target = join(OUT, `wiki-${lang}-000.jsonl`);
+    if (existsSync(target)) {
+      console.log(`${lang}: shard already exists, skipping (delete it to re-ingest)`);
+      continue;
+    }
+    console.log(`${lang}: listing titles${SEARCH ? ` for "${SEARCH}"` : ""}`);
+    const titles = await listTitles(lang, LIMIT);
+    console.log(`${lang}: ${titles.length} titles, fetching intros`);
+    const { entries, skipped } = await fetchEntries(lang, titles);
+    console.log(`${lang}: kept ${entries.length} (skipped short=${skipped.short}, missing=${skipped.redirect})`);
+
+    for (let start = 0; start < entries.length; start += SHARD) {
+      const chunk = entries.slice(start, start + SHARD);
+      const name = `wiki-${lang}-${String(start / SHARD).padStart(3, "0")}.jsonl`;
+      writeFileSync(join(OUT, name), chunk.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+      console.log(`  wrote ${name} (${chunk.length})`);
+    }
+    totals[lang] = entries.length;
+
+    if (PUBLISH) {
+      let packs = 0;
+      for (let start = 0; start < entries.length; start += PACK) {
+        const chunk = entries.slice(start, start + PACK);
+        const id = `wiki-${lang}-${String(start / PACK).padStart(3, "0")}`;
+        await postPack(id, chunk, lang);
+        packs += 1;
+      }
+      console.log(`${lang}: published ${packs} packs to ${API}`);
+    }
+  }
+  console.log("done", JSON.stringify(totals));
+}
+
+main().catch((error) => {
+  console.error("ingest failed:", error.message);
+  process.exit(1);
+});

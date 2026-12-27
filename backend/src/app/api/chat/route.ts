@@ -11,6 +11,7 @@ import {
   searchLocalKnowledge,
 } from "@/lib/devapi/local-knowledge";
 import { detectLanguageHint } from "@/lib/devapi/text";
+import { recordExchange } from "@/lib/devapi/memory";
 import { clientKeyFromHeaders, rateLimit } from "@/lib/rate-limit";
 import { formatKnowledgeContext, retrieveKnowledge } from "@/lib/rag";
 import { SSE_HEADERS, sseEvent } from "@/lib/sse";
@@ -195,6 +196,15 @@ export async function POST(request: NextRequest): Promise<Response> {
         payload.model,
       );
       const latencyMs = Date.now() - startedAt;
+      void recordExchange({
+        ts: new Date(startedAt).toISOString(),
+        messageId: assistantMessageId,
+        conversationId,
+        question: lastUserMessage.content,
+        answer: result.text,
+        provider: result.provider.id,
+        language: payload.language,
+      });
       const persisted = await finishExchange({
         conversationId,
         messageId: assistantMessageId,
@@ -225,6 +235,15 @@ export async function POST(request: NextRequest): Promise<Response> {
         return errorResponse(error);
       }
       const latencyMs = Date.now() - startedAt;
+      void recordExchange({
+        ts: new Date(startedAt).toISOString(),
+        messageId: assistantMessageId,
+        conversationId,
+        question: lastUserMessage.content,
+        answer,
+        provider: OFFLINE_PROVIDER,
+        language: payload.language,
+      });
       const persisted = await finishExchange({
         conversationId,
         messageId: assistantMessageId,
@@ -307,6 +326,15 @@ export async function POST(request: NextRequest): Promise<Response> {
         }
 
         const latencyMs = Date.now() - startedAt;
+        void recordExchange({
+          ts: new Date(startedAt).toISOString(),
+          messageId: assistantMessageId,
+          conversationId,
+          question: lastUserMessage.content,
+          answer: text,
+          provider: providerId,
+          language: payload.language,
+        });
         const persisted = await finishExchange({
           conversationId,
           messageId: assistantMessageId,
@@ -340,6 +368,15 @@ export async function POST(request: NextRequest): Promise<Response> {
           for (const piece of answer.match(/[\s\S]{1,400}/g) ?? []) {
             send("delta", { text: piece });
           }
+          void recordExchange({
+            ts: new Date(startedAt).toISOString(),
+            messageId: assistantMessageId,
+            conversationId,
+            question: lastUserMessage.content,
+            answer,
+            provider: OFFLINE_PROVIDER,
+            language: payload.language,
+          });
           const persisted = await finishExchange({
             conversationId,
             messageId: assistantMessageId,
