@@ -42,6 +42,40 @@ reachable, `/api/chat` and `/api/v1/chat/completions` answer extractively from t
 knowledge shards and label it `local_knowledge_offline`; only unanswered questions
 return `503 NO_PROVIDER`. Do not "fix" this by wiring a vendor API.
 
+## Knowledge corpus
+
+`backend/knowledge/generated/*.jsonl` holds 11,522 Wikipedia entries (am 9,372,
+om 1,834, ti 316), built by `scripts/ingest-wikipedia.mjs` and committed so the
+serverless bundle can read them. The same content is published to R2 as 18 packs
+(`wiki-<lang>-<shard>-<chunk>`), which is what devices sync.
+
+    node scripts/ingest-wikipedia.mjs --langs am,om,ti   # build (8-20 min)
+    MINCH_ADMIN_TOKEN=... node scripts/ingest-wikipedia.mjs --publish-only
+
+Ingestion rules that matter: stubs under 200 chars are dropped, disambiguation is
+skipped, every entry carries a CC BY-SA 4.0 attribution line, and entries are
+deduped by page id (pagination returns the same page twice when an article moves
+mid-crawl). After publishing, the script replaces the manifest for its own stems;
+`upload_pack` merges and would otherwise keep counts for pack ids that no longer
+exist.
+
+Ceiling of this design: the whole corpus is loaded into memory per lambda and
+scanned linearly, which is fine at ~10k entries (200 ms warm) but dies near 1M
+(1 GB bundle, seconds per query). Beyond that the server needs Postgres FTS and
+the full corpus belongs on devices, which already index with SQLite FTS4.
+
+## Learning from conversations
+
+Every answered turn is written to R2 under `memory/exchanges/<date>/<messageId>.json`,
+ratings under `memory/ratings/...` (one object per record — R2 has no append, and
+a shared daily file loses writes when two lambdas interleave). `POST
+/api/memory/promote` with the admin token turns thumbs-up pairs into the
+`memory-learned` pack that devices sync. Unrated answers never promote: a wrong
+answer in the corpus would be cited confidently forever.
+
+This is retrieval memory, not training. Weights change only through the separate
+QLoRA pipeline, which needs a GPU.
+
 ## Secrets
 
 `backend/.env.local` holds local R2 and admin tokens and is gitignored. Nothing
