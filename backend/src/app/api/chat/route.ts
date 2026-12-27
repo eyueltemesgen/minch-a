@@ -5,6 +5,12 @@ import { finishExchange, startExchange } from "@/lib/conversation-store";
 import { getEnv } from "@/lib/env";
 import { UI_LANGUAGES } from "@/lib/language";
 import { CAPABILITIES, buildSystemPrompt } from "@/lib/prompt";
+import {
+  buildKnowledgeAnswer,
+  formatKnowledgeContext as formatLocalKnowledgeContext,
+  searchLocalKnowledge,
+} from "@/lib/devapi/local-knowledge";
+import { detectLanguageHint } from "@/lib/devapi/text";
 import { clientKeyFromHeaders, rateLimit } from "@/lib/rate-limit";
 import { formatKnowledgeContext, retrieveKnowledge } from "@/lib/rag";
 import { SSE_HEADERS, sseEvent } from "@/lib/sse";
@@ -19,6 +25,9 @@ import { MODEL_HINTS, type ChatMessage, type TokenUsage } from "@/lib/providers/
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+/** Label used when an answer comes from downloaded packs, not from a model. */
+const OFFLINE_PROVIDER = "local_knowledge_offline";
 
 const requestSchema = z.object({
   messages: z
@@ -118,7 +127,18 @@ export async function POST(request: NextRequest): Promise<Response> {
     );
   }
 
-  if (buildProviderConfigs().length === 0) {
+  // Every failure path below can still answer from the bundled knowledge
+  // shards; only give up when there is nothing to say.
+  const localHits = await searchLocalKnowledge(lastUserMessage.content, {
+    language:
+      payload.language === "auto"
+        ? detectLanguageHint(lastUserMessage.content)
+        : payload.language,
+    limit: 4,
+  });
+  const offlineAnswer = (): string => (localHits.length > 0 ? buildKnowledgeAnswer(localHits) : "");
+
+  if (buildProviderConfigs().length === 0 && localHits.length === 0) {
     return errorResponse(new ProviderChainError([]));
   }
 
@@ -129,7 +149,12 @@ export async function POST(request: NextRequest): Promise<Response> {
   let knowledgeContext = "";
   if (payload.useKnowledge || payload.capabilities.includes("deep-research")) {
     const hits = await retrieveKnowledge(lastUserMessage.content);
-    if (hits.length > 0) knowledgeContext = formatKnowledgeContext(hits);
+    if (hits.length > 0) {
+      knowledgeContext = formatKnowledgeContext(hits);
+    } else if (localHits.length > 0) {
+      // Vector RAG needs an embedding endpoint; the offline shards do not.
+      knowledgeContext = formatLocalKnowledgeContext(localHits);
+    }
   }
 
   const messages: ChatMessage[] = [
@@ -195,7 +220,34 @@ export async function POST(request: NextRequest): Promise<Response> {
         { headers: { "Cache-Control": "no-store" } },
       );
     } catch (error) {
-      return errorResponse(error);
+      const answer = offlineAnswer();
+      if (!answer) {
+        return errorResponse(error);
+      }
+      const latencyMs = Date.now() - startedAt;
+      const persisted = await finishExchange({
+        conversationId,
+        messageId: assistantMessageId,
+        text: answer,
+        model: "local-knowledge",
+        provider: OFFLINE_PROVIDER,
+        latencyMs,
+      });
+      return NextResponse.json(
+        {
+          conversationId,
+          messageId: assistantMessageId,
+          text: answer,
+          provider: OFFLINE_PROVIDER,
+          model: "local-knowledge",
+          usage: null,
+          finishReason: "stop",
+          latencyMs,
+          persisted,
+          degraded: describeError(error).code,
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
     }
   }
 
@@ -276,6 +328,39 @@ export async function POST(request: NextRequest): Promise<Response> {
         });
       } catch (error) {
         if (request.signal.aborted) return;
+
+        const answer = offlineAnswer();
+        if (!text.trim() && answer) {
+          const latencyMs = Date.now() - startedAt;
+          send("meta", {
+            provider: OFFLINE_PROVIDER,
+            providerLabel: "Offline knowledge packs",
+            model: "local-knowledge",
+          });
+          for (const piece of answer.match(/[\s\S]{1,400}/g) ?? []) {
+            send("delta", { text: piece });
+          }
+          const persisted = await finishExchange({
+            conversationId,
+            messageId: assistantMessageId,
+            text: answer,
+            model: "local-knowledge",
+            provider: OFFLINE_PROVIDER,
+            latencyMs,
+          });
+          send("done", {
+            conversationId,
+            messageId: assistantMessageId,
+            provider: OFFLINE_PROVIDER,
+            model: "local-knowledge",
+            usage: null,
+            latencyMs,
+            persisted,
+            degraded: describeError(error).code,
+          });
+          return;
+        }
+
         send("error", describeError(error));
       } finally {
         closed = true;
