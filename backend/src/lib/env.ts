@@ -17,6 +17,25 @@ const EnvSchema = z.object({
   MINCH_MODEL_FLASH: optionalString,
   MINCH_MODEL_VOICE: optionalString,
 
+  // Developer-API model routing: comma-separated endpoints are tried in order.
+  LOCAL_MODEL_URL: optionalString,
+  LOCAL_MODEL_NAME: z.string().trim().default("minch-ai/minch-1"),
+  LOCAL_MODEL_API_KEY: optionalString,
+  LOCAL_MODEL_FALLBACK_URL: optionalString,
+  LOCAL_MODEL_ENDPOINTS: optionalString,
+
+  MINCH_ADMIN_TOKEN: optionalString,
+  MINCH_BETA_KEYS: optionalString,
+  MINCH_PUBLIC_BASE_URL: optionalString,
+  MINCH_BUILTIN_KNOWLEDGE_DIR: optionalString,
+
+  R2_ACCOUNT_ID: optionalString,
+  R2_ACCESS_KEY_ID: optionalString,
+  R2_SECRET_ACCESS_KEY: optionalString,
+  R2_BUCKET: optionalString,
+  R2_PUBLIC_BASE_URL: optionalString,
+  R2_ENDPOINT: optionalString,
+
   FALLBACK_API_BASE_URL: optionalString,
   FALLBACK_API_KEY: optionalString,
   FALLBACK_MODEL: z.string().trim().default("gpt-4o-mini"),

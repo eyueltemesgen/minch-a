@@ -75,9 +75,19 @@ minch-a/
 │   │   ├── schema.prisma          # Session, Conversation, Message, Feedback, Knowledge*
 │   │   └── sql/pgvector-indexes.sql
 │   ├── scripts/set-telegram-webhook.mjs
+│   ├── tests/                     # node:test suites (SigV4, packs, offline knowledge)
 │   └── src/
 │       ├── app/api/{chat,feedback,health,telegram}/route.ts
+│       ├── app/api/v1/{chat/completions,models,usage}/route.ts
+│       ├── app/api/{keys,plans,r2/packs}/route.ts
 │       └── lib/                   # env, providers, RAG, prompt, SSE, rate limit, Prisma
+│                                  # r2-storage (SigV4), r2-packs, devapi/{keys,plans,knowledge}
+├── app/                           # Android client (Jetpack Compose + SQLite/FTS4)
+│   ├── build.gradle.kts
+│   └── src/main/java/ai/minch/app/
+│       ├── data/                  # MinchSqliteKnowledgeStore, MinchR2KnowledgeSync
+│       ├── nlu/                   # MinchNlu: normalisation, synonyms, fuzzy match
+│       └── net/                   # MinchAiService: self-hosted SSE client
 ├── clients/
 │   ├── public/minch-logo.svg      # geometric luminous-spring mark
 │   ├── public/favicon.svg
@@ -234,10 +244,14 @@ MINCH_INFERENCE_MODEL=minch-1
 | `MINCH_INFERENCE_API_KEY` | — | Key for the primary endpoint (often unused locally). |
 | `MINCH_INFERENCE_MODEL` | `minch-ai/minch-1` | Model id sent to the primary endpoint. |
 | `MINCH_MODEL_PRO`, `MINCH_MODEL_FLASH`, `MINCH_MODEL_VOICE` | — | Optional per-UI-model overrides for the model dropdown. |
-| `FALLBACK_API_BASE_URL` | — | Any free OpenAI-compatible endpoint used while the GPU cluster boots. |
-| `FALLBACK_API_KEY` | — | Key for the fallback endpoint. |
-| `FALLBACK_MODEL` | `gpt-4o-mini` | Fallback model id. |
-| `FALLBACK_EMBEDDING_MODEL` | `text-embedding-3-small` | Embedding model for RAG when the primary endpoint has no embeddings. |
+| `LOCAL_MODEL_ENDPOINTS` | — | Comma-separated self-hosted nodes, tried in order by the developer API. |
+| `LOCAL_MODEL_URL`, `LOCAL_MODEL_FALLBACK_URL` | — | Single node plus its failover partner. |
+| `LOCAL_MODEL_NAME` | `minch-ai/minch-1` | Model id sent to the self-hosted nodes. |
+| `LOCAL_MODEL_API_KEY` | — | Key for your own node (often unused on a private network). |
+| `FALLBACK_API_BASE_URL` | — | Secondary **self-hosted** OpenAI-compatible endpoint. Never a third-party vendor. |
+| `FALLBACK_API_KEY` | — | Key for that secondary endpoint. |
+| `FALLBACK_MODEL` | `minch-ai/minch-1` | Model id for the secondary endpoint. |
+| `FALLBACK_EMBEDDING_MODEL` | — | Embeddings served by your own endpoint; leave blank to disable vector RAG (offline keyword grounding still works). |
 | `DATABASE_URL` | — | Postgres connection string with pgvector. Comment it out to run stateless (the default in `.env.example`). |
 | `MINCH_RAG_ENABLED` | `false` | Enable Ethiopian knowledge retrieval. |
 | `MINCH_RAG_TOP_K` | `4` | Number of knowledge chunks injected per turn. |
@@ -247,6 +261,13 @@ MINCH_INFERENCE_MODEL=minch-1
 | `CHAT_RATE_LIMIT_PER_MINUTE` | `30` | In-memory per-IP/chat rate limit. |
 | `GENERATION_TIMEOUT_MS` | `55000` | Abort a generation that exceeds this budget. Kept under Vercel Hobby's 60 s function limit. |
 | `MINCH_ENABLE_MOCK_PROVIDER` | `false` | Deterministic local provider for UI development. |
+| `MINCH_ADMIN_TOKEN` | — | Bearer token for `/api/keys` and R2 admin actions (>= 16 chars). |
+| `MINCH_BETA_KEYS` | — | Comma-separated static developer keys; work without Postgres. |
+| `MINCH_PUBLIC_BASE_URL` | — | Absolute origin used when building pack URLs behind a proxy. |
+| `MINCH_BUILTIN_KNOWLEDGE_DIR` | `knowledge` | Directory of built-in JSONL shards for `publish_builtin` and offline answers. |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | — | Cloudflare R2 credentials for knowledge pack storage. |
+| `R2_PUBLIC_BASE_URL` | — | Public bucket/CDN base; unset means packs are proxied through the API. |
+| `R2_ENDPOINT` | — | S3-compatible endpoint override (MinIO, fake S3 in tests). |
 
 Never expose these to the browser. Only `clients/.env.local` (`MINCH_BACKEND_URL`) is used by the frontend, and it is read server-side by the rewrite.
 
@@ -258,6 +279,12 @@ Never expose these to the browser. Only `clients/.env.local` (`MINCH_BACKEND_URL
 | `POST` | `/api/feedback` | Stores a thumbs up/down rating for future training pairs. Returns `202` when Postgres is not configured. |
 | `GET` | `/api/health` | Provider chain, database, RAG, Telegram and mock-provider status. |
 | `GET`/`POST` | `/api/telegram` | Webhook health check and Telegram update handler. |
+| `POST` | `/api/v1/chat/completions` | OpenAI-compatible chat for developers. SSE or JSON, knowledge-first grounding, quota aware. |
+| `GET` | `/api/v1/models` | Model catalogue with per-plan availability. |
+| `GET` | `/api/v1/usage` | Today's quota consumption for the calling key. |
+| `GET` | `/api/plans` | Public pricing tiers (ETB). |
+| `GET`/`POST`/`PATCH`/`DELETE` | `/api/keys` | Admin key provisioning and revocation (Prisma-backed). |
+| `GET`/`POST`/`DELETE` | `/api/r2/packs` | Knowledge pack manifest, shard download, publish and delete. |
 
 **Chat request**
 
@@ -274,6 +301,63 @@ curl -N http://localhost:3001/api/chat \
 ```
 
 SSE events: `ready` (conversation + assistant message ids), `meta` (provider/model), `delta` (`{ "text": "..." }`), `done` (usage, latency, persisted flag), `error` (`code`, `message`). Without a configured provider the backend returns `503 NO_PROVIDER`; set `MINCH_ENABLE_MOCK_PROVIDER=true` for the canned stream.
+
+### Developer API (OpenAI-compatible)
+
+`/api/v1/chat/completions` speaks the OpenAI wire format, so any OpenAI SDK works
+by pointing `base_url` at this deployment. The only difference is auth: a Minch
+key, not a vendor key.
+
+```bash
+# 1. Mint a key (admin token required). The plaintext key is shown once.
+curl -X POST https://minchai-api.vercel.app/api/keys \
+  -H "Authorization: Bearer $MINCH_ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"dev@example.com","plan":"free_beta","label":"pilot"}'
+
+# 2. Chat
+curl -N https://minchai-api.vercel.app/api/v1/chat/completions \
+  -H "Authorization: Bearer minch_live_..." \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "minch-1.0-flash",
+    "messages": [{"role": "user", "content": "የኢትዮጵያ ዋና ከተማ ማን ነው?"}],
+    "stream": true,
+    "knowledge_first": true
+  }'
+```
+
+- Keys are stored as SHA-256 hashes in `ApiKey`; quotas live in `DailyUsage`
+  (one row per key per UTC day). `MINCH_BETA_KEYS` provides static keys that work
+  without Postgres, with per-instance counters.
+- Plans (`free_beta`, `builder_etb`, `campus_etb`) set daily requests, requests
+  per minute and the per-request token ceiling. Prices in `lib/devapi/plans.ts`
+  are placeholders pending sign-off.
+- `knowledge_first: true` answers from the bundled knowledge shards without
+  touching a GPU node. When every node is unreachable the API degrades to the
+  same extractive answer and reports `minch.provider: "local_knowledge_offline"`
+  instead of failing or inventing text.
+
+### Knowledge packs (Cloudflare R2)
+
+Knowledge is published to R2 as gzipped JSONL shards plus a manifest. The Android
+client only needs the manifest; the server resolves each shard to a CDN URL, a
+presigned URL or a proxied download, so no R2 credential ever reaches a device.
+
+```bash
+# Publish the built-in shards from backend/knowledge (or MINCH_BUILTIN_KNOWLEDGE_DIR)
+curl -X POST https://minchai-api.vercel.app/api/r2/packs \
+  -H "Authorization: Bearer $MINCH_ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"action":"publish_builtin"}'
+
+# What clients read
+curl https://minchai-api.vercel.app/api/r2/packs
+```
+
+Shards are written with a SHA-256 of the *uncompressed* JSONL, verified on the
+device while streaming. A pack is only searchable after the checksum matches, so
+an interrupted download leaves the previous revision intact.
 
 ### Postgres + pgvector
 
@@ -332,6 +416,14 @@ npm run build --workspace @minch/clients
 Set `MINCH_BACKEND_URL` in `clients/.env.local` (or in the hosting provider) to point at the backend. Keyboard: `Enter` sends, `Shift+Enter` adds a line, `Cmd/Ctrl+K` starts a new chat.
 
 ---
+
+## Android client
+
+`app/` is an offline-first Jetpack Compose client: SQLite + FTS4 knowledge packs
+downloaded from R2, deterministic query planning, and streaming answers from your
+own server. See `app/README.md` for the implementation status — the module has
+not been compiled in this repository's build environment (no JDK/Android SDK), so
+expect to fix build errors on first `./gradlew assembleDebug`.
 
 ## Deployment notes
 

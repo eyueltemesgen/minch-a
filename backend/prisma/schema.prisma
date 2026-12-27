@@ -135,3 +135,48 @@ model KnowledgeChunk {
   @@index([documentId])
   @@map("knowledge_chunks")
 }
+
+// --- Developer API -----------------------------------------------------------
+
+model DeveloperAccount {
+  id        String   @id @default(uuid())
+  email     String   @unique @db.VarChar(320)
+  name      String?  @db.VarChar(200)
+  plan      String   @default("free_beta") @db.VarChar(32)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  keys ApiKey[]
+}
+
+model ApiKey {
+  id         String    @id @default(uuid())
+  accountId  String?
+  account    DeveloperAccount? @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  label      String?   @db.VarChar(120)
+  prefix     String    @db.VarChar(24)
+  keyHash    String    @unique @db.VarChar(64)
+  plan       String    @default("free_beta") @db.VarChar(32)
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  usage DailyUsage[]
+
+  @@index([accountId])
+  @@index([revokedAt])
+}
+
+model DailyUsage {
+  id            String   @id @default(uuid())
+  apiKeyId      String
+  apiKey        ApiKey   @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  day           DateTime @db.Date
+  requests      Int      @default(0)
+  tokens        Int      @default(0)
+  knowledgeHits Int      @default(0)
+  computeCalls  Int      @default(0)
+
+  @@unique([apiKeyId, day])
+  @@index([day])
+}

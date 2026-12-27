@@ -43,8 +43,34 @@ const MODEL_OVERRIDE_ENV: Record<ModelHint, keyof MinchEnv> = {
 export function buildProviderConfigs(): ProviderConfig[] {
   const env = getEnv();
   const configs: ProviderConfig[] = [];
+  const seen = new Set<string>();
 
-  if (env.MINCH_INFERENCE_URL) {
+  const pushLocal = (id: string, baseUrl: string, label: string) => {
+    const trimmed = baseUrl.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    configs.push({
+      id,
+      kind: "primary",
+      label,
+      baseUrl: trimmed,
+      apiKey: env.LOCAL_MODEL_API_KEY || undefined,
+      model: env.LOCAL_MODEL_NAME,
+    });
+  };
+
+  // Developer API routing: LOCAL_MODEL_ENDPOINTS wins, then the single URL and
+  // its fallback, so a GPU node restart only costs one failover hop.
+  env.LOCAL_MODEL_ENDPOINTS.split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .forEach((endpoint, index) => pushLocal(`local-${index + 1}`, endpoint, `Minch 1.0 node ${index + 1}`));
+  if (env.LOCAL_MODEL_URL) pushLocal("local", env.LOCAL_MODEL_URL, "Minch 1.0 (vLLM/Ollama)");
+  if (env.LOCAL_MODEL_FALLBACK_URL) {
+    pushLocal("local-fallback", env.LOCAL_MODEL_FALLBACK_URL, "Minch 1.0 (fallback node)");
+  }
+
+  if (env.MINCH_INFERENCE_URL && !seen.has(env.MINCH_INFERENCE_URL)) {
     configs.push({
       id: "primary",
       kind: "primary",
