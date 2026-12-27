@@ -8,3 +8,7 @@ accelerate>=0.34,<2
 bitsandbytes>=0.43,<1
 huggingface_hub>=0.24,<2
 sentencepiece>=0.2,<1
+
+# Optional accelerated backend. Unsloth pins its own torch/transformers build,
+# so install it separately in a fresh session, then pass --backend unsloth:
+#   pip install unsloth

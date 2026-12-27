@@ -41,3 +41,4 @@ npm-debug.log*
 
 # Prisma
 backend/prisma/migrations/**/migration_lock.toml.bak
+dataset/train_minch_multilingual.jsonl

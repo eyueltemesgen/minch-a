@@ -173,41 +173,43 @@ Exit codes: `0` clean, `1` validation failed, `2` unreadable/invalid JSON.
 
 ---
 
-## Training: QLoRA on a free T4
+## Training: multilingual QLoRA on a free T4
 
-`training/finetune_minch_qlora.py` fine-tunes `Qwen/Qwen2.5-7B-Instruct` by default (any multilingual HF causal LM works) with 4-bit NF4 quantization, gradient checkpointing and PEFT LoRA. It fits a free 16 GB Tesla T4: ~4.5 GB weights, ~1 GB adapter/optimizer state, ~4 GB activations at 1024 tokens.
+`training/finetune_minch_qlora.py` fine-tunes a multilingual base with 4-bit NF4 quantization, gradient checkpointing and PEFT LoRA, and fits a free 16 GB Tesla T4.
+
+| Setting | Value | Why |
+|---|---|---|
+| Base model | `unsloth/Qwen3-8B-bnb-4bit` | text-only, 100+ languages, Apache-2.0; see model notes below |
+| LoRA | `r=32`, `lora_alpha=64` | enough capacity for three new scripts |
+| Target modules | `all-linear` **+ `embed_tokens` + `lm_head`** | remaps Ge'ez sub-word vectors instead of emitting broken tokens |
+| Data | `am` / `om` / `ti` / `en`, balanced | equal share per language, interleaved every batch |
+
+Note on base models: `CohereForAI/aya-expanse-8b` is **not** usable here — it covers 23 languages (no Amharic, Afaan Oromoo or Tigrinya) and is CC-BY-NC-4.0. The trainer refuses it by name. Qwen's tokenizer spends ~1.2 tokens per Ge'ez character (0.77 chars/token versus 3.60 for English), which is why the embeddings are trained too.
 
 **Kaggle / Colab**
 
 ```bash
 pip install -r training/requirements.txt
 
-# JSONL, one record per line:
-#   {"messages": [{"role": "system", "content": "..."},
-#                 {"role": "user", "content": "..."},
-#                 {"role": "assistant", "content": "..."}]}
-# A simple {"prompt": "...", "response": "..."} line is also accepted.
+# 1. Assemble the multilingual dataset from open corpora
+#    (knowledge/training-seed.jsonl is merged in when present)
+python training/minch_data.py --per-language 1500
+#    opus-100 am↔en parallel text, wikimedia/wikipedia (am, om, ti),
+#    databricks/dolly-15k (en), plus the curated seed file
 
-python training/finetune_minch_qlora.py --dataset dataset/train_minch.jsonl
+# 2. Train, evaluate nine held-out Ge'ez prompts, then export
+python training/finetune_minch_qlora.py   --dataset dataset/train_minch_multilingual.jsonl   --require-eval-pass   --push-to-hub
 ```
 
-**Push the adapter**
+`training/finetune_minch_kaggle.ipynb` runs the same steps as a notebook: build data → train → evaluate → export. The evaluation writes `training/outputs/minch-1-eval.json` with three Amharic, three Afaan Oromoo and three Tigrinya prompts scored for Ge'ez script coverage, CJK contamination and mojibake; `--require-eval-pass` blocks the export when any prompt still produces broken script.
 
-```bash
-huggingface-cli login
-python training/finetune_minch_qlora.py \
-  --dataset dataset/train_minch.jsonl \
-  --push-to-hub \
-  --hub-repo-id minch-ai/minch-1-lora
-```
-
-Key flags: `--model`, `--dataset`, `--output-dir`, `--max-seq-length`, `--epochs`, `--batch-size`, `--grad-accum`, `--learning-rate`, `--lora-r`, `--lora-alpha`, `--push-to-hub`, `--hub-private`, `--no-smoke-test`. Run `--help` for the full list.
+Key flags: `--model`, `--model-profile`, `--dataset`, `--build-data`, `--per-language`, `--output-dir`, `--max-seq-length`, `--epochs`, `--batch-size`, `--grad-accum`, `--learning-rate`, `--lora-r`, `--lora-alpha`, `--lora-target-modules`, `--backend {transformers,unsloth}`, `--skip-eval`, `--require-eval-pass`, `--export-gguf`, `--push-to-hub`. Run `--help` for the full list.
 
 The adapter is written to `training/outputs/minch-1-lora` in standard PEFT format (`adapter_config.json` + weights) and can be served directly:
 
 ```bash
 # Example vLLM serving with the LoRA adapter (flags vary by vLLM version)
-vllm serve Qwen/Qwen2.5-7B-Instruct \
+vllm serve unsloth/Qwen3-8B-bnb-4bit \
   --enable-lora \
   --lora-modules minch-1=minch-ai/minch-1-lora \
   --max-model-len 4096
