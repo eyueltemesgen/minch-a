@@ -240,14 +240,14 @@ export async function POST(request: NextRequest): Promise<Response> {
       knowledgeContext = formatKnowledgeContext(hits);
     } else if (localHits.length > 0) {
       // Vector RAG needs an embedding endpoint; the offline shards do not.
-      knowledgeContext = formatLocalKnowledgeContext(localHits);
+      knowledgeContext = formatLocalKnowledgeContext(localHits, env.MINCH_GROUNDING_MAX_CHARS);
     }
   }
   if (!knowledgeContext && localHits.length > 0) {
     // Always hand the self-hosted model the Ethiopian entries we just matched:
     // it answers in the asker's language, grounded in the same corpus the
     // knowledge-first path quotes.
-    knowledgeContext = formatLocalKnowledgeContext(localHits);
+    knowledgeContext = formatLocalKnowledgeContext(localHits, env.MINCH_GROUNDING_MAX_CHARS);
   }
 
   const messages: ChatMessage[] = [

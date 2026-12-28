@@ -32,6 +32,7 @@ import { recordUnanswered } from "@/lib/devapi/memory";
 import { getPlan } from "@/lib/devapi/plans";
 import { detectLanguageHint } from "@/lib/devapi/text";
 import { buildSystemPrompt, CAPABILITIES, type Capability } from "@/lib/prompt";
+import { getEnv } from "@/lib/env";
 import { ProviderChainError, completeChat, streamChat } from "@/lib/providers/router";
 import { MODEL_HINTS, type ChatMessage, type ModelHint } from "@/lib/providers/types";
 import { rateLimit } from "@/lib/rate-limit";
@@ -98,7 +99,7 @@ function withGrounding(body: Body, language: UiLanguage, hits: LocalHit[]): Chat
     .filter((message) => message.role === "system")
     .map((message) => message.content)
     .join("\n\n");
-  const context = formatKnowledgeContext(hits);
+  const context = formatKnowledgeContext(hits, getEnv().MINCH_GROUNDING_MAX_CHARS);
   const system = buildSystemPrompt({
     language,
     capabilities: body.capabilities as Capability[],

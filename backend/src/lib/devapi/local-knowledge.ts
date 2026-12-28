@@ -732,14 +732,31 @@ export function buildKnowledgeAnswer(hits: LocalHit[]): string {
     .join("\n\n");
 }
 
-export function formatKnowledgeContext(hits: LocalHit[]): string {
+function clipToBudget(text: string, budget: number): string {
+  if (budget <= 0) return "";
+  if (text.length <= budget) return text;
+  const cut = text.slice(0, budget);
+  const boundary = cut.lastIndexOf(" ");
+  return `${(boundary > budget * 0.6 ? cut.slice(0, boundary) : cut).trimEnd()}…`;
+}
+
+export function formatKnowledgeContext(hits: LocalHit[], maxChars = 2000): string {
   if (hits.length === 0) {
     return "";
+  }
+  const passages: string[] = [];
+  let remaining = maxChars;
+  for (const [index, hit] of hits.entries()) {
+    if (remaining <= 0) break;
+    const body = clipToBudget(hit.content.trim(), Math.min(MAX_CONTENT_PER_HIT, remaining));
+    if (!body) break;
+    passages.push(`[${index + 1}] ${hit.title} (${hit.category})\n${body}`);
+    remaining -= body.length;
   }
   return [
     "Ground every factual claim in the passages below. If they do not cover the question, say so plainly instead of guessing.",
     "",
-    ...hits.map((hit, index) => `[${index + 1}] ${hit.title} (${hit.category})\n${hit.content.slice(0, MAX_CONTENT_PER_HIT)}`),
+    ...passages,
   ].join("\n\n");
 }
 

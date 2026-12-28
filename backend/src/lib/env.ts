@@ -59,6 +59,11 @@ const EnvSchema = z.object({
   // 2 = any title/keyword match; a fuzzy (typo) title match scores 2.25.
   MINCH_KNOWLEDGE_CONFIDENCE: z.coerce.number().min(0).max(10).default(2),
 
+  // Characters of grounding text handed to the model. A CPU server spends the
+  // whole Vercel budget pre-filling an unbounded prompt, and Ge'ez costs ~1.2
+  // tokens per character, so the cap matters more here than on GPU nodes.
+  MINCH_GROUNDING_MAX_CHARS: z.coerce.number().int().min(400).max(12_000).default(2000),
+
   MINCH_RAG_ENABLED: booleanFlag,
   MINCH_RAG_TOP_K: z.coerce.number().int().min(1).max(20).default(4),
 

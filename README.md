@@ -289,6 +289,7 @@ MINCH_INFERENCE_MODEL=minch-1
 | `INFERENCE_API_KEY` | — | Bearer token for that server (matches the Space's `MINCH_INFERENCE_API_KEY`). |
 | `MINCH_INFERENCE_URL` | — | Older single-URL alias for self-hosted vLLM / Ollama / llama.cpp. |
 | `MINCH_ENABLE_MOCK_PROVIDER` | `false` | Development-only canned provider. Keep `false` in production. |
+| `MINCH_GROUNDING_MAX_CHARS` | `2000` | Characters of corpus grounding handed to the model. A CPU Space pre-fills the whole Vercel budget if this is unbounded, and Ge'ez costs ~1.2 tokens per character. |
 | `MINCH_INFERENCE_API_KEY` | — | Key for the primary endpoint (often unused locally). |
 | `MINCH_INFERENCE_MODEL` | `minch-ai/minch-1` | Model id sent to the primary endpoint. |
 | `MINCH_MODEL_PRO`, `MINCH_MODEL_FLASH`, `MINCH_MODEL_VOICE` | — | Optional per-UI-model overrides for the model dropdown. |

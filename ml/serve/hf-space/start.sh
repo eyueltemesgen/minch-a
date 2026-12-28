@@ -18,7 +18,7 @@ set -- \
   --port "${PORT:-7860}" \
   --ctx-size "${CTX_SIZE:-4096}" \
   --threads "${THREADS:-4}" \
-  --n-predict "${N_PREDICT:-512}" \
+  --n-predict "${N_PREDICT:-256}" \
   --alias "${MODEL_ALIAS:-minch-ai-v1}" \
   --jinja \
   --metrics

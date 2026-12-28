@@ -61,6 +61,23 @@ OpenAI-compatible `/v1/chat/completions`, model alias `minch-ai-v1`.
 `node scripts/publish-hf-space.mjs --wait 900` creates/updates it from the CLI and
 waits for `/health`; it needs `HF_TOKEN`.
 
+Two things the local image test pinned down, do not regress them:
+
+* `MODEL_FILE` may contain a subdirectory (`tinyllamas/stories15M-q8_0.gguf`), so
+  the build makes the parent directory before downloading.
+* Grounding is capped by `MINCH_GROUNDING_MAX_CHARS` (2000). Uncapped Amharic
+  grounding measured 2168 prompt tokens, which a 2-vCPU Space spends ~30 s
+  pre-filling before the first token, and `GENERATION_TIMEOUT_MS` is 55 s.
+
+Smoke test without the 2 GB download:
+
+```bash
+docker build -t minch-inference:tiny --build-arg MODEL_REPO=ggml-org/models \
+  --build-arg MODEL_FILE=tinyllamas/stories15M-q8_0.gguf ml/serve/hf-space
+docker run -d --name smoke -p 7860:7860 minch-inference:tiny
+curl -s localhost:7860/health && curl -s localhost:7860/v1/models
+```
+
 `ml/kaggle/` holds the free-GPU pair: `train_minch_kaggle.ipynb` (QLoRA → GGUF →
 R2) and `serve_minch_kaggle.ipynb` (llama.cpp + cloudflared tunnel). Weights land
 at `models/minch-ai-v1-Q4_K_M.gguf` with a `models/latest.json` pointer, so

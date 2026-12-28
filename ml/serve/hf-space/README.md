@@ -55,7 +55,7 @@ Space → Settings → Variables and secrets:
 | `MODEL_ALIAS`             | `minch-ai-v1`            | name reported by `/v1/models`          |
 | `CTX_SIZE`                | `4096`                   | larger contexts cost latency           |
 | `THREADS`                 | `4`                      | keep at the Space's vCPU count         |
-| `N_PREDICT`               | `512`                    | hard cap per completion                |
+| `N_PREDICT`               | `256`                    | hard cap per completion; ~5 tok/s on the free tier |
 | `MINCH_INFERENCE_API_KEY` | unset                    | when set, require `Authorization: Bearer …` |
 
 ## Wiring it into Minch
