@@ -25,6 +25,10 @@ export async function GET(): Promise<NextResponse> {
         reachable: databaseReachable,
       },
       rag: { enabled: env.MINCH_RAG_ENABLED },
+      selfHostedLlm: {
+        configured: Boolean(env.SELF_HOSTED_LLM_URL),
+        model: env.SELF_HOSTED_LLM_URL ? env.SELF_HOSTED_LLM_MODEL : null,
+      },
       knowledge: {
         first: env.MINCH_KNOWLEDGE_FIRST,
         confidence: env.MINCH_KNOWLEDGE_CONFIDENCE,

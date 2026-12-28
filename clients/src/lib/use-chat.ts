@@ -21,6 +21,9 @@ import type {
 
 const MAX_STORED_CONVERSATIONS = 40;
 const MAX_HISTORY_MESSAGES = 20;
+/** Transient failures before the first token are retried; a started stream never is. */
+const STREAM_ATTEMPTS = 3;
+const RETRY_BACKOFF_MS = 700;
 
 export interface AttachmentInput {
   name: string;
@@ -44,6 +47,7 @@ export interface UseChat {
   hydrated: boolean;
   isStreaming: boolean;
   error: string | null;
+  offline: boolean;
   send: (options: SendOptions) => Promise<void>;
   stop: () => void;
   newChat: () => void;
@@ -52,6 +56,7 @@ export interface UseChat {
   clearAll: () => void;
   rate: (message: ChatMessage, rating: Rating) => Promise<void>;
   clearError: () => void;
+  retry: (errorPrefix: string) => void;
 }
 
 function titleFor(text: string): string {
@@ -72,8 +77,20 @@ export function useChat(): UseChat {
   const [hydrated, setHydrated] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [offline, setOffline] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const sessionIdRef = useRef<string>("");
+
+  useEffect(() => {
+    const update = () => setOffline(typeof navigator !== "undefined" && navigator.onLine === false);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
 
   useEffect(() => {
     const stored = readJson<unknown>(STORAGE_KEYS.conversations, []);
@@ -198,7 +215,13 @@ export function useChat(): UseChat {
       let finished = false;
 
       try {
-        await streamChat(
+        // A cold lambda or a tunnel hiccup can drop the request before the first
+        // byte. Retrying then is free; retrying mid-answer would duplicate text.
+        let received = false;
+        let failure: unknown = null;
+        for (let attempt = 1; attempt <= STREAM_ATTEMPTS; attempt += 1) {
+          try {
+            await streamChat(
           {
             messages: history,
             sessionId: sessionIdRef.current || getSessionId(),
@@ -215,7 +238,8 @@ export function useChat(): UseChat {
                 provider: meta.providerLabel ?? meta.provider,
                 model: meta.model,
               }),
-            onDelta: (chunk) =>
+            onDelta: (chunk) => {
+              received = true;
               setConversations((previous) =>
                 previous.map((conversation) =>
                   conversation.id !== conversationId
@@ -229,7 +253,8 @@ export function useChat(): UseChat {
                         ),
                       },
                 ),
-              ),
+              );
+            },
             onDone: (done) => {
               finished = true;
               patchMessage(conversationId, assistantId, {
@@ -242,7 +267,21 @@ export function useChat(): UseChat {
             },
           },
           controller.signal,
-        );
+            );
+            failure = null;
+            break;
+          } catch (caught) {
+            failure = caught;
+            const transient = !(caught instanceof ChatApiError) || /\b5\d\d\b/.test(caught.message);
+            if (controller.signal.aborted || received || !transient || attempt === STREAM_ATTEMPTS) {
+              break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, RETRY_BACKOFF_MS * attempt));
+          }
+        }
+        if (failure) {
+          throw failure;
+        }
 
         if (!finished && !controller.signal.aborted) {
           patchMessage(conversationId, assistantId, { pending: false, stopped: true });
@@ -252,9 +291,11 @@ export function useChat(): UseChat {
           patchMessage(conversationId, assistantId, { pending: false, stopped: true });
         } else {
           const message =
-            caught instanceof ChatApiError
-              ? caught.message
-              : "Cannot reach Minch AI. Check your connection and try again.";
+            typeof navigator !== "undefined" && navigator.onLine === false
+              ? "You are offline. Minch will answer as soon as the connection returns."
+              : caught instanceof ChatApiError
+                ? caught.message
+                : "Cannot reach Minch AI. Check your connection and try again.";
           setError(message);
           setConversations((previous) =>
             previous.map((conversation) =>
@@ -277,6 +318,100 @@ export function useChat(): UseChat {
       }
     },
     [activeId, conversations, isStreaming, patchMessage],
+  );
+
+  /**
+   * Regenerates the failed answer in place. Re-sending the question instead would
+   * append a second copy of it, so the retry keeps the conversation as it is and
+   * only replaces the assistant message that failed.
+   */
+  const retry = useCallback(
+    async (errorPrefix: string) => {
+      const conversation = activeConversation;
+      if (!conversation || isStreaming) return;
+      const messages = conversation.messages;
+      const failed = messages[messages.length - 1];
+      const lastUser = messages[messages.length - 2];
+      if (!failed || failed.role !== "assistant" || !failed.error) return;
+      if (!lastUser || lastUser.role !== "user") return;
+
+      const history: OutgoingMessage[] = messages
+        .slice(0, -1)
+        .filter(
+          (message) =>
+            message.role === "user" ||
+            (message.role === "assistant" && !message.error && !message.pending && message.content.trim().length > 0),
+        )
+        .slice(-MAX_HISTORY_MESSAGES)
+        .map((message) => ({
+          role: message.role,
+          content: message.context ? `${message.content}\n\n${message.context}` : message.content,
+        }));
+
+      setError(null);
+      patchMessage(conversation.id, failed.id, { content: "", error: false, pending: true });
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setIsStreaming(true);
+      try {
+        await streamChat(
+          {
+            messages: history,
+            sessionId: sessionIdRef.current || getSessionId(),
+            conversationId: conversation.id,
+            model: conversation.model,
+            language: conversation.language,
+            capabilities: [],
+            stream: true,
+          },
+          {
+            onReady: (ready) => patchMessage(conversation.id, failed.id, { serverId: ready.messageId }),
+            onMeta: (meta) =>
+              patchMessage(conversation.id, failed.id, {
+                provider: meta.providerLabel ?? meta.provider,
+                model: meta.model,
+              }),
+            onDelta: (chunk) =>
+              setConversations((previous) =>
+                previous.map((item) =>
+                  item.id !== conversation.id
+                    ? item
+                    : {
+                        ...item,
+                        messages: item.messages.map((message) =>
+                          message.id === failed.id ? { ...message, content: message.content + chunk } : message,
+                        ),
+                      },
+                ),
+              ),
+            onDone: (done) =>
+              patchMessage(conversation.id, failed.id, {
+                pending: false,
+                serverId: done.messageId,
+                provider: done.provider,
+                model: done.model,
+                persisted: done.persisted,
+              }),
+          },
+          controller.signal,
+        );
+        patchMessage(conversation.id, failed.id, { pending: false });
+      } catch (caught) {
+        const message =
+          typeof navigator !== "undefined" && navigator.onLine === false
+            ? "You are offline. Minch will answer as soon as the connection returns."
+            : caught instanceof ChatApiError
+              ? caught.message
+              : "Cannot reach Minch AI. Check your connection and try again.";
+        setError(message);
+        patchMessage(conversation.id, failed.id, { pending: false, error: true, content: `${errorPrefix} ${message}` });
+      } finally {
+        abortRef.current = null;
+        setIsStreaming(false);
+      }
+    },
+    [activeConversation, isStreaming, patchMessage],
   );
 
   const stop = useCallback(() => {
@@ -365,5 +500,7 @@ export function useChat(): UseChat {
     clearAll,
     rate,
     clearError,
+    retry,
+    offline,
   };
 }

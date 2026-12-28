@@ -51,6 +51,8 @@ export function MinchApp() {
     clearAll,
     rate,
     clearError,
+    retry,
+    offline,
   } = useChat();
 
   const dict = getDictionary(language);
@@ -199,12 +201,29 @@ export function MinchApp() {
 
         <div className="shrink-0 border-t border-line/50 bg-obsidian/90 px-3 pb-2.5 pt-2.5 sm:px-6 sm:pb-4">
           <div className="mx-auto w-full max-w-3xl">
+            {offline && (
+              <div
+                role="status"
+                className="animate-fade mb-2 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-200"
+              >
+                <span className="flex-1">{dict.offline}</span>
+              </div>
+            )}
+
             {error && (
               <div
                 role="alert"
                 className="animate-fade mb-2 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] leading-5 text-red-200"
               >
                 <span className="flex-1">{error}</span>
+                <button
+                  type="button"
+                  onClick={() => void retry(dict.errorPrefix)}
+                  disabled={isStreaming || offline}
+                  className="shrink-0 rounded-md border border-red-400/40 px-2 py-0.5 font-medium transition hover:bg-red-400/20 disabled:opacity-50"
+                >
+                  {dict.retry}
+                </button>
                 <button
                   type="button"
                   onClick={clearError}

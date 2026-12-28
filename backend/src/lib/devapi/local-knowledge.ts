@@ -456,6 +456,8 @@ async function listShardFiles(dir: string, depth = 2): Promise<string[]> {
 }
 
 // Uncompressed: gzip costs ~210 ms per cold start, the file is ~56 MB at 28k entries.
+import { learnedVersion, loadLearnedEntries } from "@/lib/devapi/learned";
+
 const INDEX_FILE = "knowledge-index.bin";
 const INDEX_VERSION = 1;
 const SYNONYM_FILE = "synonyms.json";
@@ -467,6 +469,23 @@ interface SerializedIndex {
   signature: string;
   documentFrequency: Map<string, number>;
   entries: IndexedEntry[];
+}
+
+/**
+ * The index ships next to the shards it describes (`knowledge/generated/`), so a
+ * deploy that replaces the corpus also replaces the index. Flat directories used
+ * by tests keep working.
+ */
+async function indexPath(dir: string): Promise<string> {
+  const generated = join(dir, "generated");
+  try {
+    if ((await stat(generated)).isDirectory()) {
+      return join(generated, INDEX_FILE);
+    }
+  } catch {
+    // No generated/ directory: fall back to the root.
+  }
+  return join(dir, INDEX_FILE);
 }
 
 /** Cheap fingerprint of the shards, so a stale index is detected, not trusted. */
@@ -519,7 +538,7 @@ async function readShards(dir: string): Promise<LocalEntry[]> {
 async function readIndex(dir: string): Promise<{ entries: IndexedEntry[]; frequencies: Map<string, number> } | null> {
   let raw: Buffer;
   try {
-    raw = await readFile(join(dir, INDEX_FILE));
+    raw = await readFile(await indexPath(dir));
   } catch {
     return null;
   }
@@ -564,7 +583,7 @@ export async function buildKnowledgeIndex(
     documentFrequency,
     entries: indexed,
   };
-  const path = join(dir, INDEX_FILE);
+  const path = await indexPath(dir);
   const body = serialize(payload);
   await writeFile(path, body);
   cache = null;
@@ -631,9 +650,40 @@ export interface SearchOptions {
   minScore?: number;
 }
 
+/**
+ * The corpus the search actually sees: shards plus answers taught through the
+ * portal. Taught entries go first so an editor's answer outranks a Wikipedia
+ * paragraph on the same title, and their vocabulary is folded into the document
+ * frequencies once per learned-cache generation.
+ */
+let mergedFor = -1;
+
+async function searchEntries(): Promise<IndexedEntry[]> {
+  const base = await loadLocalKnowledge();
+  const learned = await loadLearnedEntries();
+  if (learned.length === 0) {
+    return base;
+  }
+  const indexed = learned.map((entry) => indexEntry(entry));
+  if (mergedFor !== learnedVersion()) {
+    const seen = new Set<string>();
+    for (const entry of indexed) {
+      for (const set of [entry.titleTokens, entry.keywordTokens, entry.categoryTokens, entry.contentTokens]) {
+        for (const token of set) {
+          if (seen.has(`${entry.id}|${token}`)) continue;
+          seen.add(`${entry.id}|${token}`);
+          documentFrequency.set(token, (documentFrequency.get(token) ?? 0) + 1);
+        }
+      }
+    }
+    mergedFor = learnedVersion();
+  }
+  return [...indexed, ...base];
+}
+
 export async function searchLocalKnowledge(query: string, options: SearchOptions = {}): Promise<LocalHit[]> {
   const { limit = 4, language = "auto" } = options;
-  const entries = await loadLocalKnowledge();
+  const entries = await searchEntries();
   if (entries.length === 0) {
     return [];
   }
@@ -723,6 +773,7 @@ function trigrams(value: string): Set<string> {
 export async function suggestLocalTopics(query: string, limit = 3): Promise<TopicSuggestion[]> {
   const entries = await loadLocalKnowledge();
   const queryGrams = trigrams(query);
+  const queryWords = await queryWordsOf(query);
   if (entries.length === 0 || queryGrams.size === 0) {
     return [];
   }
@@ -742,7 +793,10 @@ export async function suggestLocalTopics(query: string, limit = 3): Promise<Topi
     // Coverage of the query, not Jaccard: a two-word title can never cover a
     // ten-word question, and Jaccard would reject every real suggestion.
     const similarity = shared / queryGrams.size;
-    if (shared >= 3 && similarity >= 0.35) {
+    // Trigram overlap alone matches unrelated biographies; require a shared word
+    // unless the strings are nearly identical (a misspelling of the title).
+    const related = similarity >= 0.6 || sharesWord(queryWords, `${entry.title} ${entry.keywords.join(" ")}`);
+    if (shared >= 3 && similarity >= 0.35 && related) {
       scored.push({ entry, similarity });
     }
   }
@@ -817,10 +871,57 @@ export function buildCrossLanguageNote(queryLanguage: string, answerLanguage: st
 
 /** Minimum title coverage before a partial hit is worth showing as a suggestion. */
 export const MIN_SUGGESTION_COVERAGE = 0.34;
+/** A suggestion has to share a real word, not just a year or a two-letter token. */
+const SUGGESTION_WORD_MIN = 3;
 
-export function suggestFromHits(hits: LocalHit[], limit = 3): TopicSuggestion[] {
+/**
+ * Words that make a suggestion honest: alphabetic, long enough to mean something,
+ * and never a bare year. "Who won the 2018 World Cup?" used to be answered with
+ * a 2018 U-20 tournament because "2018" was the only shared token.
+ */
+function significantWords(tokens: string[]): string[] {
+  return tokens.filter((token) => token.length >= SUGGESTION_WORD_MIN && /\p{L}/u.test(token));
+}
+
+function sharesWord(queryWords: string[], text: string): boolean {
+  if (queryWords.length === 0) {
+    return false;
+  }
+  const words = new Set(tokenize(text));
+  return queryWords.some((word) => words.has(word));
+}
+
+/**
+ * Words a suggestion may be justified by. Deliberately not `expandQueryTokens`:
+ * that filters to the corpus vocabulary, which is empty until the shards load,
+ * and would make the gate depend on whether the index happened to be warm.
+ * Synonyms are included so a cross-language question can still suggest the
+ * English article that answers it.
+ */
+async function queryWordsOf(query: string): Promise<string[]> {
+  const tokens = tokenize(query);
+  const weights = new Map<string, number>(tokens.map((token) => [token, 1]));
+  try {
+    addSynonyms(weights, tokens, await loadSynonyms(knowledgeDir()));
+  } catch {
+    // Synonyms are optional; the literal words still gate the suggestion.
+  }
+  return significantWords([...weights.keys()]);
+}
+
+/**
+ * Partial hits worth showing on the no-match path. A hit qualifies only when its
+ * title covers enough of the question *and* shares a real word with it; the rest
+ * is noise (bare years, unrelated biographies) and returns an empty list.
+ */
+export async function suggestFromHits(hits: LocalHit[], query: string, limit = 3): Promise<TopicSuggestion[]> {
+  const queryWords = await queryWordsOf(query);
+  if (queryWords.length === 0) {
+    return [];
+  }
   return hits
     .filter((hit) => (hit.coverage ?? 0) >= MIN_SUGGESTION_COVERAGE)
+    .filter((hit) => sharesWord(queryWords, hit.title))
     .slice(0, limit)
     .map(({ id, title, language, category, score }) => ({
       id,

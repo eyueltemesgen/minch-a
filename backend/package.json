@@ -15,8 +15,8 @@
     "prisma:push": "prisma db push",
     "prisma:studio": "prisma studio",
     "postinstall": "prisma generate",
-    "test": "node --experimental-strip-types --test \"tests/*.test.ts\"",
-    "knowledge:index": "node --experimental-strip-types scripts/build-knowledge-index.ts"
+    "test": "node --experimental-strip-types --import ./scripts/alias-loader.mjs --test \"tests/*.test.ts\"",
+    "knowledge:index": "node --experimental-strip-types --import ./scripts/alias-loader.mjs scripts/build-knowledge-index.ts"
   },
   "dependencies": {
     "@prisma/client": "6.19.3",

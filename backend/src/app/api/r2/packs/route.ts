@@ -1,33 +1,26 @@
 /**
- * Knowledge pack storage API.
+ * Knowledge pack publishing (admin only).
  *
- *   GET    /api/r2/packs                → manifest with resolved pack URLs
- *   GET    /api/r2/packs?key=packs/...  → streams one shard (public)
- *   GET    /api/r2/packs?admin=1        → bucket config, objects and manifest
- *   POST   /api/r2/packs                → publish_builtin | upload_pack
- *   DELETE /api/r2/packs?key=packs/...  → removes a shard and updates the manifest
+ *   GET  /api/r2/packs?admin=1  → bucket config, objects and manifest
+ *   POST /api/r2/packs          → publish_builtin | upload_pack | replace_manifest
  *
- * Shards are gzipped JSONL: one `{ id, category, language, title, keywords[], content }`
- * object per line. The manifest is the only object the Android client needs to
- * know about; pack URLs are resolved here so bucket keys never reach the client.
+ * Packs are gzipped JSONL: one `{ id, category, language, title, keywords[], content }`
+ * object per line. There is no public manifest or shard proxy any more: Minch is
+ * always-online and answers from the server-side index, so no client syncs packs.
  */
 
 import type { Manifest, ManifestPack } from "@/lib/r2-packs";
-import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import {
-  defaultUrlMode,
   nextManifest,
   normalizeEntries,
   packIdFromName,
   parsePackPayload,
   readManifest,
-  resolvePackUrl,
   storePack,
-  withoutPack,
   writeManifest,
 } from "@/lib/r2-packs";
 import {
@@ -35,17 +28,12 @@ import {
   PACK_PREFIX,
   R2Error,
   R2KeyError,
-  deleteR2Object,
   describeR2,
-  getR2Object,
   listR2Objects,
-  sanitizeR2Key,
 } from "@/lib/r2-storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const MAX_PACK_BYTES = 32 * 1024 * 1024;
 
 function jsonError(code: string, message: string, status: number, extra?: Record<string, unknown>) {
   return NextResponse.json(
@@ -58,17 +46,6 @@ function denied(status: number, message?: string) {
   return jsonError(status === 401 ? "UNAUTHORIZED" : "ADMIN_DISABLED", message ?? "Denied", status);
 }
 
-function requestOrigin(request: NextRequest): string {
-  const configured = (process.env.MINCH_PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
-  if (configured) {
-    return configured;
-  }
-  const host =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? new URL(request.url).host;
-  const proto =
-    request.headers.get("x-forwarded-proto") ?? new URL(request.url).protocol.replace(":", "");
-  return `${proto}://${host}`;
-}
 
 export async function GET(request: NextRequest): Promise<Response> {
   const params = request.nextUrl.searchParams;
@@ -101,79 +78,11 @@ export async function GET(request: NextRequest): Promise<Response> {
     }
   }
 
-  const key = params.get("key");
-  if (key) {
-    let safeKey: string;
-    try {
-      safeKey = sanitizeR2Key(key);
-    } catch (error) {
-      return jsonError("INVALID_KEY", error instanceof Error ? error.message : "Invalid key", 400);
-    }
-    if (!safeKey.startsWith(PACK_PREFIX)) {
-      return jsonError("FORBIDDEN_KEY", "Only keys under packs/ are served here.", 403);
-    }
-    if (!describeR2().configured) {
-      return jsonError("R2_NOT_CONFIGURED", "R2 is not configured on this deployment.", 503);
-    }
-    try {
-      const object = await getR2Object(safeKey);
-      if (!object) {
-        return jsonError("NOT_FOUND", "That pack does not exist.", 404);
-      }
-      if (object.body.byteLength > MAX_PACK_BYTES) {
-        return jsonError("PACK_TOO_LARGE", "Pack exceeds the proxy limit; use the CDN URL.", 413);
-      }
-      const contentType = safeKey.endsWith(".gz")
-        ? "application/gzip"
-        : safeKey.endsWith(".jsonl")
-          ? "application/x-ndjson; charset=utf-8"
-          : "application/json; charset=utf-8";
-      const etag = object.etag || `"${createHash("sha256").update(object.body).digest("hex")}"`;
-      if (request.headers.get("if-none-match") === etag) {
-        return new Response(null, { status: 304, headers: { ETag: etag } });
-      }
-      return new Response(new Uint8Array(object.body), {
-        status: 200,
-        headers: {
-          "Content-Type": contentType,
-          "Content-Length": String(object.body.byteLength),
-          ETag: etag,
-          "Cache-Control": "public, max-age=300",
-          "X-Minch-Pack-Key": safeKey,
-        },
-      });
-    } catch (error) {
-      const status = error instanceof R2Error ? error.status : 502;
-      return jsonError("R2_ERROR", "Could not read that pack.", status);
-    }
-  }
-
-  if (!describeR2().configured) {
-    return jsonError("R2_NOT_CONFIGURED", "R2 is not configured on this deployment.", 503);
-  }
-
-  const requested = params.get("presign") === "1" ? "presign" : (params.get("mode") ?? "");
-  const mode = defaultUrlMode(requested);
-  const origin = requestOrigin(request);
-
-  try {
-    const manifest = await readManifest();
-    if (!manifest) {
-      return jsonError("MANIFEST_MISSING", "No knowledge packs have been published yet.", 404);
-    }
-    const packs = manifest.packs.map((pack) => ({
-      ...pack,
-      url: resolvePackUrl(mode, pack.key, origin),
-      proxyUrl: `${origin}/api/r2/packs?key=${encodeURIComponent(pack.key)}`,
-    }));
-    return NextResponse.json(
-      { ...manifest, packs, urlMode: mode, generatedAt: new Date().toISOString() },
-      { headers: { "Cache-Control": "public, max-age=60" } },
-    );
-  } catch (error) {
-    const status = error instanceof R2Error ? error.status : 502;
-    return jsonError("R2_ERROR", "Could not read the manifest.", status);
-  }
+  return jsonError(
+    "ADMIN_ONLY",
+    "Pack distribution is admin-only. Pass ?admin=1 with an admin token; clients answer from the server API.",
+    403,
+  );
 }
 
 export async function POST(request: NextRequest): Promise<Response> {
@@ -318,45 +227,5 @@ export async function POST(request: NextRequest): Promise<Response> {
       return jsonError("R2_ERROR", error.message, error.status);
     }
     return jsonError("INVALID_PAYLOAD", error instanceof Error ? error.message : "Bad request", 400);
-  }
-}
-
-export async function DELETE(request: NextRequest): Promise<Response> {
-  const admin = requireAdmin(request.headers);
-  if (!admin.ok) {
-    return denied(admin.status, admin.message);
-  }
-
-  let key: string;
-  try {
-    key = sanitizeR2Key(request.nextUrl.searchParams.get("key") ?? "");
-  } catch (error) {
-    return jsonError("INVALID_KEY", error instanceof Error ? error.message : "Invalid key", 400);
-  }
-  if (key === MANIFEST_KEY) {
-    return jsonError(
-      "PROTECTED_KEY",
-      "The manifest is managed by publish/upload and cannot be deleted directly.",
-      400,
-    );
-  }
-  if (!key.startsWith(PACK_PREFIX)) {
-    return jsonError("FORBIDDEN_KEY", "Only keys under packs/ can be deleted here.", 403);
-  }
-
-  try {
-    await deleteR2Object(key);
-    const existing = await readManifest();
-    const manifest = existing ? withoutPack(existing, key) : null;
-    if (manifest) {
-      await writeManifest(manifest);
-    }
-    return NextResponse.json(
-      { ok: true, deleted: key, manifest },
-      { headers: { "Cache-Control": "no-store" } },
-    );
-  } catch (error) {
-    const status = error instanceof R2Error ? error.status : 502;
-    return jsonError("R2_ERROR", "Could not delete that pack.", status);
   }
 }

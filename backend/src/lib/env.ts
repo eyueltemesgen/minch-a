@@ -10,6 +10,13 @@ const booleanFlag = z.preprocess(
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 
+  // The self-hosted brain. One OpenAI-compatible endpoint we run ourselves
+  // (llama.cpp on a Hugging Face Space, a Kaggle GPU tunnel, vLLM, Ollama).
+  // There is deliberately no third-party LLM variable in this schema.
+  SELF_HOSTED_LLM_URL: optionalString,
+  SELF_HOSTED_LLM_MODEL: z.string().trim().default("minch-ai-v1"),
+  INFERENCE_API_KEY: optionalString,
+
   MINCH_INFERENCE_URL: optionalString,
   MINCH_INFERENCE_API_KEY: optionalString,
   MINCH_INFERENCE_MODEL: z.string().trim().default("minch-ai/minch-1"),

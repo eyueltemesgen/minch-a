@@ -36,9 +36,9 @@ Minch AI is an open, multilingual AI assistant built for Ethiopia first: Amharic
 ┌───────────────────────────────▼────────────────────────────────────┐
 │ backend/  Next.js route handlers (Node runtime)                    │
 │                                                                    │
-│  Provider router ──► vLLM / Ollama (MINCH_INFERENCE_URL)           │
-│        │        └─► free OpenAI-compatible API (FALLBACK_*)        │
-│        └──────────► local mock (development only)                  │
+│  Provider router ──► llama.cpp Space (SELF_HOSTED_LLM_URL)         │
+│        │        └─► Kaggle GPU tunnel / vLLM / Ollama (LOCAL_*)    │
+│        └──────────► knowledge-first extraction (always available)  │
 │                                                                    │
 │  RAG (pgvector) · Prisma sessions/conversations/messages/feedback  │
 │  Telegram webhook · rate limiting · Zod validation                 │
@@ -183,6 +183,50 @@ Exit codes: `0` clean, `1` validation failed, `2` unreadable/invalid JSON.
 
 ---
 
+## Independence: the $0 stack
+
+Minch answers with **no third-party AI API** at any point in production. Five
+free pieces, each replaceable:
+
+| Piece | Where | Role |
+| ----- | ----- | ---- |
+| Vercel serverless | `backend/` | API, knowledge index, routing |
+| Cloudflare R2 | packs, `memory/`, `models/`, `datasets/` | storage of record |
+| Hugging Face Space | `ml/serve/hf-space` | always-on CPU llama.cpp server |
+| Kaggle free T4 | `ml/kaggle/` | QLoRA training + burst GPU serving |
+| Curated corpus | `backend/knowledge/` | 28.5k entries, answers without any model |
+
+```bash
+# 1. the model server (needs HF_TOKEN, free CPU tier)
+node scripts/publish-hf-space.mjs --wait 900
+#    -> https://<user>-minch-inference.hf.space/v1
+
+# 2. point production at it
+printf '%s' "https://<user>-minch-inference.hf.space/v1" | vercel env add SELF_HOSTED_LLM_URL production
+printf '%s' "minch-ai-v1" | vercel env add SELF_HOSTED_LLM_MODEL production
+printf '%s' "false"       | vercel env add MINCH_ENABLE_MOCK_PROVIDER production
+
+# 3. verify
+curl -s https://minchai-api.vercel.app/api/health | jq '{inferenceConfigured, selfHostedLlm}'
+```
+
+`tests/independence.test.ts` fails if a vendor SDK, host or key appears in
+`backend/src`. The single exception is `backend/scripts/teacher-generate.mjs`: an
+offline CLI that drafts answers with `GEMINI_API_KEY` on a developer machine and
+publishes them through `/api/teach`. Nothing at runtime imports it.
+
+### Teaching and improving
+
+* **`/teach`** (`https://minchai-api.vercel.app/teach?token=…`) lists questions
+  the packs could not answer and publishes written answers that go live on the
+  next query.
+* **`backend/scripts/export-qlora.mjs`** turns the corpus into instruction pairs
+  (`--per-lang 150` for the committed sample, no flag for the full set).
+* **`ml/train_qlora.py`** / `ml/kaggle/train_minch_kaggle.ipynb` fine-tune
+  Qwen2.5-3B and publish `models/minch-ai-v1-Q4_K_M.gguf` plus
+  `models/latest.json` to R2; both servers read that pointer, so retraining never
+  touches Vercel.
+
 ## Training: multilingual QLoRA on a free T4
 
 `training/finetune_minch_qlora.py` fine-tunes a multilingual base with 4-bit NF4 quantization, gradient checkpointing and PEFT LoRA, and fits a free 16 GB Tesla T4.
@@ -240,7 +284,11 @@ MINCH_INFERENCE_MODEL=minch-1
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `MINCH_INFERENCE_URL` | — | OpenAI-compatible base URL for self-hosted vLLM / Ollama / llama.cpp (e.g. `http://localhost:8000/v1`). |
+| `SELF_HOSTED_LLM_URL` | — | **The hook.** Base URL of our own OpenAI-compatible server, e.g. `https://<user>-minch-inference.hf.space/v1` or a Kaggle tunnel. Takes priority over every other node. |
+| `SELF_HOSTED_LLM_MODEL` | `minch-ai-v1` | Model alias the server reports on `/v1/models`. |
+| `INFERENCE_API_KEY` | — | Bearer token for that server (matches the Space's `MINCH_INFERENCE_API_KEY`). |
+| `MINCH_INFERENCE_URL` | — | Older single-URL alias for self-hosted vLLM / Ollama / llama.cpp. |
+| `MINCH_ENABLE_MOCK_PROVIDER` | `false` | Development-only canned provider. Keep `false` in production. |
 | `MINCH_INFERENCE_API_KEY` | — | Key for the primary endpoint (often unused locally). |
 | `MINCH_INFERENCE_MODEL` | `minch-ai/minch-1` | Model id sent to the primary endpoint. |
 | `MINCH_MODEL_PRO`, `MINCH_MODEL_FLASH`, `MINCH_MODEL_VOICE` | — | Optional per-UI-model overrides for the model dropdown. |

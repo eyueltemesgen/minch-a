@@ -70,7 +70,7 @@ function describeError(error: unknown): {
     return {
       code: error.unconfigured ? "NO_PROVIDER" : "PROVIDER_FAILED",
       message: error.unconfigured
-        ? "No inference provider is configured. Set MINCH_INFERENCE_URL (vLLM/Ollama) or FALLBACK_API_BASE_URL + FALLBACK_API_KEY."
+        ? "No inference provider is configured. Set SELF_HOSTED_LLM_URL to our own llama.cpp/vLLM/Ollama server."
         : "Minch could not reach a model provider. Please retry in a moment.",
       attempts: error.attempts,
     };
@@ -179,7 +179,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (!hasProvider && !answerFromKnowledge) {
     // Partial token hits are better suggestions than character trigrams, but a
     // bare year or an unrelated biography is noise: require real title coverage.
-    const partial = suggestFromHits(localHits, 3);
+    const partial = await suggestFromHits(localHits, lastUserMessage.content, 3);
     const suggestions = partial.length > 0 ? partial : await suggestLocalTopics(lastUserMessage.content, 3);
     const answer = buildNoMatchAnswer(queryLanguage, suggestions);
     const latencyMs = Date.now() - startedAt;
@@ -242,6 +242,12 @@ export async function POST(request: NextRequest): Promise<Response> {
       // Vector RAG needs an embedding endpoint; the offline shards do not.
       knowledgeContext = formatLocalKnowledgeContext(localHits);
     }
+  }
+  if (!knowledgeContext && localHits.length > 0) {
+    // Always hand the self-hosted model the Ethiopian entries we just matched:
+    // it answers in the asker's language, grounded in the same corpus the
+    // knowledge-first path quotes.
+    knowledgeContext = formatLocalKnowledgeContext(localHits);
   }
 
   const messages: ChatMessage[] = [

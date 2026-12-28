@@ -59,6 +59,21 @@ export function buildProviderConfigs(): ProviderConfig[] {
     });
   };
 
+  // SELF_HOSTED_LLM_URL is the documented hook: paste the llama.cpp Space or a
+  // Kaggle cloudflared tunnel here and it takes over from every other node.
+  const selfHosted = env.SELF_HOSTED_LLM_URL.trim();
+  if (selfHosted && !seen.has(selfHosted)) {
+    seen.add(selfHosted);
+    configs.push({
+      id: "self-hosted",
+      kind: "primary",
+      label: "Minch 1.0 (self-hosted llama.cpp)",
+      baseUrl: selfHosted,
+      apiKey: env.INFERENCE_API_KEY || env.LOCAL_MODEL_API_KEY || undefined,
+      model: env.SELF_HOSTED_LLM_MODEL,
+    });
+  }
+
   // Developer API routing: LOCAL_MODEL_ENDPOINTS wins, then the single URL and
   // its fallback, so a GPU node restart only costs one failover hop.
   env.LOCAL_MODEL_ENDPOINTS.split(",")

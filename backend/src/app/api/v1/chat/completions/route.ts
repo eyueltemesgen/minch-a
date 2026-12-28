@@ -122,6 +122,7 @@ function completionPayload(options: {
   language: UiLanguage;
   answerLanguage?: string;
   suggestions?: TopicSuggestion[];
+  reason?: string;
 }) {
   return {
     id: options.id,
@@ -142,6 +143,7 @@ function completionPayload(options: {
     },
     minch: {
       provider: options.provider,
+      reason: options.reason,
       language: options.language,
       answer_language: options.answerLanguage,
       knowledge_hits: options.hits.map((hit) => ({ id: hit.id, title: hit.title, score: hit.score })),
@@ -287,6 +289,7 @@ export async function POST(request: NextRequest): Promise<Response> {
           language,
           answerLanguage: hits.length > 0 ? answerLanguage : undefined,
           suggestions,
+          reason,
         }),
         { headers: { "Cache-Control": "no-store", "X-Minch-Provider": OFFLINE_PROVIDER, "X-Minch-Reason": reason } },
       );
@@ -327,7 +330,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   // Same no-match contract as /api/chat: a 200 refusal, filtered suggestions,
   // and the question logged so it can be added to the packs.
   if (!confident) {
-    const partial = suggestFromHits(hits, 3);
+    const partial = await suggestFromHits(hits, userText, 3);
     const suggestions = partial.length > 0 ? partial : await suggestLocalTopics(userText, 3);
     if (userText) {
       void recordUnanswered({

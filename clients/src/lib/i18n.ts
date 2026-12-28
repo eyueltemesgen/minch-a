@@ -37,6 +37,8 @@ export interface Dictionary {
   feedbackThanks: string;
   thinking: string;
   errorPrefix: string;
+  retry: string;
+  offline: string;
   you: string;
   assistant: string;
   disclaimer: string;
@@ -86,6 +88,8 @@ const en: Dictionary = {
   feedbackThanks: "Thanks — this helps train Minch.",
   thinking: "Minch is thinking",
   errorPrefix: "Something went wrong.",
+  retry: "Try again",
+  offline: "You are offline. Minch will answer as soon as the connection returns.",
   you: "You",
   assistant: "Minch AI",
   disclaimer: "Minch AI can make mistakes. Verify important information.",
@@ -170,6 +174,8 @@ const am: Dictionary = {
   feedbackThanks: "አመሰግናለሁ — ይህ ምንጭን ለማሰልጠን ይረዳል።",
   thinking: "ምንጭ እያሰበ ነው",
   errorPrefix: "የተፈጠረ ችግር አለ።",
+  retry: "እንደገና ሞክር",
+  offline: "ከመስመር ውጭ ነዎት። ግንኙነቱ ሲመለስ ምንጭ ይመልስልዎታል።",
   you: "እርስዎ",
   assistant: "ምንጭ AI",
   disclaimer: "ምንጭ AI ስህተት ሊሠራ ይችላል። ወሳኝ መረጃን ያረጋግጡ።",
@@ -254,6 +260,8 @@ const om: Dictionary = {
   feedbackThanks: "Galatoomi — kun Minch leenjisuuf ni gargaara.",
   thinking: "Minch yaadaa jira",
   errorPrefix: "Dogoggorri uumame.",
+  retry: "Irra deebi'ii yaali",
+  offline: "Interneetii hin qabdu. Yeroo inni deebi'u Minch deebii kenna.",
   you: "Ati",
   assistant: "Minch AI",
   disclaimer: "Minch AI dogoggoruu danda'a. Odeeffannoo barbaachisaa mirkaneessi.",
@@ -340,6 +348,8 @@ const ti: Dictionary = {
   feedbackThanks: "ኣመስግነካ — እዚ ምንጭ ንምስልጣን ይሕግዝ።",
   thinking: "ምንጭ ይሓስብ ኣሎ",
   errorPrefix: "ጌጋ ተፈጢሩ።",
+  retry: "እንደገና ፈትን",
+  offline: "ካብ መስመር ወጻኢ ኢኻ። መስመር ምስ ተመለሰ ምንጭ ክምልሰልካ እዩ።",
   you: "ንስኻ",
   assistant: "ምንጭ AI",
   disclaimer: "ምንጭ AI ጌጋ ክገብር ይኽእል። ኣገደስቲ ሓበሬታ ኣረጋግጽ።",

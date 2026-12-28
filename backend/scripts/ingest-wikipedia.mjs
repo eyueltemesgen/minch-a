@@ -33,6 +33,9 @@ const QUERIES_FILE = flag("queries", "");
 const PER_QUERY = Number(flag("per-query", "150")) || 150;
 const CAP = Number(flag("cap", "0")) || 0;
 const TRIM = has("trim");
+const STEM = flag("stem", "");
+const MERGE_FROM = flag("merge-from", "");
+const MERGE_INTO = flag("merge-into", "");
 const MIN_CHARS = 80;
 const MAX_CONTENT = 1400;
 const UA = "MinchAI-Ingest/1.0 (https://minchai-api.vercel.app; offline knowledge packs)";
@@ -50,6 +53,12 @@ const CURATED_QUERIES = [
   "Somali Region", "Afar Region", "Sidama Region", "Benishangul-Gumuz Region",
   "Gambela Region", "Dire Dawa", "Mekelle", "Gondar", "Bahir Dar", "Hawassa",
   "Jimma", "Adama", "Dessie", "Harar", "Lalibela", "Axum", "Lake Tana",
+  // Secondary cities: the ones people actually ask about, not just the capital.
+  "Bishoftu", "Ambo", "Nekemte", "Debre Birhan", "Debre Markos", "Shashemene",
+  "Arba Minch", "Wolaita Sodo", "Jijiga", "Semera", "Assosa", "Gambella",
+  "Kombolcha", "Woldiya", "Debre Tabor", "Hosaena", "Dilla", "Bonga",
+  "Moyale", "Gode", "Yirga Alem", "Butajira", "Ziway", "Metu", "Gimbi",
+  "Debre Zeit", "Mojo", "Wonji", "Koka Reservoir", "Awash River",
   "Blue Nile", "Great Rift Valley", "Simien Mountains", "Danakil Depression",
   "Omo River", "Ethiopian Highlands", "Erta Ale", "Sof Omar Caves",
   // Ethiopia and the Horn: history, culture, institutions
@@ -329,7 +338,10 @@ async function publishShards() {
  * pointing at objects nobody re-uploaded. Replace those stems wholesale.
  */
 async function syncManifest(published, stems) {
-  const current = await fetch(`${API}/api/r2/packs`).then((response) => (response.ok ? response.json() : { packs: [] }));
+  // The public manifest is gone (always-online pivot); admin reads need the token.
+  const current = await fetch(`${API}/api/r2/packs?admin=1`, {
+    headers: { Authorization: `Bearer ${TOKEN}` },
+  }).then((response) => (response.ok ? response.json() : { packs: [] }));
   const replaces = (id) => stems.some((stem) => id === stem || id.startsWith(`${stem}-`));
   const kept = (current.packs ?? []).filter((pack) => !replaces(pack.id));
   const merged = [...new Map([...kept, ...published].map((pack) => [pack.id, pack])).values()];
@@ -356,8 +368,43 @@ async function main() {
   }
 
   const totals = {};
+
+  if (MERGE_FROM && MERGE_INTO) {
+    const sources = MERGE_FROM.split(",").map((item) => item.trim()).filter(Boolean);
+    const seen = new Set();
+    const merged = [];
+    for (const source of sources) {
+      const pattern = new RegExp(`^${source}-\\d{3}\\.jsonl$`);
+      const files = readdirSync(OUT).filter((name) => pattern.test(name)).sort();
+      for (const name of files) {
+        for (const line of readFileSync(join(OUT, name), "utf8").split("\n")) {
+          if (!line) continue;
+          const entry = JSON.parse(line);
+          if (seen.has(entry.id)) continue;
+          seen.add(entry.id);
+          merged.push(entry);
+        }
+      }
+      for (const name of files) {
+        if (source !== MERGE_INTO) unlinkSync(join(OUT, name));
+      }
+      console.log(`merged ${source}: ${merged.length} total`);
+    }
+    const capped = capEntries(merged, CAP || merged.length);
+    const pattern = new RegExp(`^${MERGE_INTO}-\\d{3}\\.jsonl$`);
+    for (const name of readdirSync(OUT).filter((name) => pattern.test(name))) unlinkSync(join(OUT, name));
+    for (let start = 0; start < capped.length; start += SHARD) {
+      const chunk = capped.slice(start, start + SHARD);
+      const name = `${MERGE_INTO}-${String(start / SHARD).padStart(3, "0")}.jsonl`;
+      writeFileSync(join(OUT, name), chunk.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+      console.log(`  wrote ${name} (${chunk.length})`);
+    }
+    console.log(`merge done: ${merged.length} -> ${capped.length} in ${MERGE_INTO}`);
+    return;
+  }
+
   for (const lang of LANGS) {
-    const stem = CURATED ? `wiki-${lang}-curated` : `wiki-${lang}`;
+    const stem = STEM || (CURATED ? `wiki-${lang}-curated` : `wiki-${lang}`);
     if (TRIM) {
       const pattern = new RegExp(`^${stem}-\\d{3}\\.jsonl$`);
       const existing = readdirSync(OUT).filter((name) => pattern.test(name)).sort();
