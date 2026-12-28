@@ -30,7 +30,7 @@ import {
 } from "@/lib/devapi/local-knowledge";
 import { recordUnanswered } from "@/lib/devapi/memory";
 import { getPlan } from "@/lib/devapi/plans";
-import { detectLanguageHint } from "@/lib/devapi/text";
+import { detectLanguageHint, isSmallTalk } from "@/lib/devapi/text";
 import { buildSystemPrompt, CAPABILITIES, type Capability } from "@/lib/prompt";
 import { getEnv } from "@/lib/env";
 import { ProviderChainError, completeChat, streamChat } from "@/lib/providers/router";
@@ -267,8 +267,9 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   const answerLanguage = hits[0]?.language ?? language;
   // A partial hit is not an answer: same coverage/key-term bar as /api/chat.
+  const smallTalk = isSmallTalk(userText);
   const confident =
-    hits.length > 0 && (hits[0]?.coverage ?? 0) >= 0.6 && hits[0]?.keyMatched === true;
+    !smallTalk && hits.length > 0 && (hits[0]?.coverage ?? 0) >= 0.6 && hits[0]?.keyMatched === true;
   const offline = (reason: string, suggestions: TopicSuggestion[] = []): Response => {
     const content = confident
       ? answerLanguage === language
@@ -346,7 +347,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     return offline("no_match", suggestions);
   }
 
-  const grounded = withGrounding(body, language, hits);
+  const grounded = smallTalk ? body.messages : withGrounding(body, language, hits);
   const generation = {
     messages: grounded,
     temperature: body.temperature,

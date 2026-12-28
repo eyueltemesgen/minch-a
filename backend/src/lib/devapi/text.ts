@@ -52,3 +52,49 @@ export function detectLanguageHint(text: string): DetectedLanguage {
   }
   return "en";
 }
+
+/**
+ * Greetings and courtesies are not knowledge questions. Without this gate,
+ * "ሰላም! እንዴት ነህ?" matches the Amharic article about peace and the user gets a
+ * Wikipedia paragraph instead of an answer.
+ *
+ * The rule is deliberately narrow: every word must be a known courtesy word, so
+ * "የሰላም ስምምነት ምን ይባላል?" stays a question.
+ */
+const COURTESY_WORDS = new Set([
+  // Amharic
+  "ሰላም", "ሰላምታ", "ሃይ", "ሀይ", "ሄሎ", "እንደምን", "እንዴት", "ነህ", "ነሽ", "አለህ", "አለሽ", "አላችሁ", "ነዎት",
+  "ደህና", "ጤና", "ይስጥልኝ", "አመሰግናለሁ", "እናመሰግናለን", "እናመሰግናችኋለን", "ደስ", "ደስተኛ", "ነኝ", "እሺ", "ቻው",
+  // Tigrinya
+  "ከመይ", "ኣለኻ", "ኣለኺ", "ደሓን", "ዲኻ", "ዲኺ", "የቐንየለይ", "የቐንየለና", "ጽቡቕ", "እወ", "ቻው",
+  // Afaan Oromoo
+  "akkam", "akkamitti", "nagaa", "asham", "galatoomi", "galatoomaa", "bulte", "oolte", "jirtu", "jirta",
+  "dhaabbii", "fayyaa", "tole", "nagaan",
+  // English
+  "hi", "hii", "hey", "hello", "yo", "greetings", "morning", "afternoon", "evening", "night",
+  "how", "are", "you", "doing", "there", "thanks", "thank", "thx", "appreciated", "please",
+  "good", "bye", "goodbye", "see", "later", "nice", "to", "meet", "minch", "and", "welcome",
+]);
+
+const COURTESY_MAX_WORDS = 6;
+
+export function isSmallTalk(text: string): boolean {
+  const words = unicodedataNormalize(text)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0 || words.length > COURTESY_MAX_WORDS) return false;
+  return words.every((word) => COURTESY_WORDS.has(word));
+}
+
+const GREETING_BY_LANGUAGE: Record<string, string> = {
+  am: "ሰላም! እኔ ምንጭ ነኝ። በአሁኑ ጊዜ የራሴ የማሽን መማሪያ አገልጋይ አልተገናኘም፣ ስለዚህ ከእውቀት መጋዘኔ ብቻ መመለስ እችላለሁ። ስለ ኢትዮጵያ ታሪክ፣ ቦታዎች ወይም ቋንቋ ብትጠይቁኝ ደስ ይለኛል።",
+  ti: "ሰላም! ኣነ ምንጭ እየ። ሕጂ ናብ ቤት መጽናዕቲ ሞዴለይ ኣይተራኸብኩን፣ ስለዚህ ካብ መኽዘን ፍልጠተይ ጥራይ ክምልስ እኽእል። ብዛዕባ ታሪኽ ኢትዮጵያ፣ ቦታታት ወይ ቋንቋ እንተትሓቱኒ ሕጉስ እኸውን።",
+  om: "Akkam! Ani Minch dha. Amma tajaajila moodeela mataa kootii hin argadhu, kanaafuu ogummaa koo irraa qofa deebii kennuu nan danda'a. Waa'ee seenaa Itoophiyaa, bakkeewwan yookaan afaanii na gaafattee na gammachiisa.",
+  en: "Hello! I am Minch. My own model server is not connected right now, so I can only answer from my knowledge packs. Ask me about Ethiopian history, places or languages and I will dig in.",
+};
+
+export function buildSmallTalkAnswer(language: string): string {
+  return GREETING_BY_LANGUAGE[language] ?? GREETING_BY_LANGUAGE.en ?? "";
+}

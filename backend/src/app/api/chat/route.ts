@@ -14,7 +14,7 @@ import {
   formatKnowledgeContext as formatLocalKnowledgeContext,
   searchLocalKnowledge,
 } from "@/lib/devapi/local-knowledge";
-import { detectLanguageHint } from "@/lib/devapi/text";
+import { buildSmallTalkAnswer, detectLanguageHint, isSmallTalk } from "@/lib/devapi/text";
 import { recordExchange, recordUnanswered } from "@/lib/devapi/memory";
 import { clientKeyFromHeaders, rateLimit } from "@/lib/rate-limit";
 import { formatKnowledgeContext, retrieveKnowledge } from "@/lib/rag";
@@ -165,7 +165,11 @@ export async function POST(request: NextRequest): Promise<Response> {
   // Score alone is not enough: "Who won the 2018 World Cup final?" scored 3 by
   // matching the word "cup" in an Ethiopian Cup article. Require the title to
   // carry at least half of the question's terms.
+  // "ሰላም! እንዴት ነህ?" matches the article about peace, so a courtesy is not a
+  // knowledge question: let the model answer it, and never quote Wikipedia.
+  const smallTalk = isSmallTalk(lastUserMessage.content);
   const answerFromKnowledge =
+    !smallTalk &&
     env.MINCH_KNOWLEDGE_FIRST &&
     (topHit?.score ?? 0) >= env.MINCH_KNOWLEDGE_CONFIDENCE &&
     (topHit?.coverage ?? 0) >= 0.6 &&
@@ -175,6 +179,36 @@ export async function POST(request: NextRequest): Promise<Response> {
   const conversationId = payload.conversationId ?? randomUUID();
   const assistantMessageId = randomUUID();
   const startedAt = Date.now();
+
+  if (!hasProvider && smallTalk) {
+    const answer = buildSmallTalkAnswer(queryLanguage);
+    const payloadOut = {
+      conversationId,
+      messageId: assistantMessageId,
+      text: answer,
+      provider: "small_talk",
+      model: "minch",
+      usage: null,
+      finishReason: "stop",
+      latencyMs: Date.now() - startedAt,
+      unanswered: false,
+      suggestions: [],
+    };
+    if (!payload.stream) {
+      return NextResponse.json(payloadOut, { headers: { "Cache-Control": "no-store" } });
+    }
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(sseEvent("ready", { conversationId, messageId: assistantMessageId, language: queryLanguage })));
+        controller.enqueue(encoder.encode(sseEvent("meta", { provider: "small_talk", providerLabel: "Minch", model: "minch" })));
+        controller.enqueue(encoder.encode(sseEvent("delta", { text: answer })));
+        controller.enqueue(encoder.encode(sseEvent("done", { ...payloadOut, persisted: false })));
+        controller.close();
+      },
+    });
+    return new Response(body, { headers: SSE_HEADERS });
+  }
 
   if (!hasProvider && !answerFromKnowledge) {
     // Partial token hits are better suggestions than character trigrams, but a
@@ -234,7 +268,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   let knowledgeContext = "";
-  if (payload.useKnowledge || payload.capabilities.includes("deep-research")) {
+  if (!smallTalk && (payload.useKnowledge || payload.capabilities.includes("deep-research"))) {
     const hits = await retrieveKnowledge(lastUserMessage.content);
     if (hits.length > 0) {
       knowledgeContext = formatKnowledgeContext(hits);
@@ -243,7 +277,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       knowledgeContext = formatLocalKnowledgeContext(localHits, env.MINCH_GROUNDING_MAX_CHARS);
     }
   }
-  if (!knowledgeContext && localHits.length > 0) {
+  if (!smallTalk && !knowledgeContext && localHits.length > 0) {
     // Always hand the self-hosted model the Ethiopian entries we just matched:
     // it answers in the asker's language, grounded in the same corpus the
     // knowledge-first path quotes.
