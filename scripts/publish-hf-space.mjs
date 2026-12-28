@@ -129,10 +129,13 @@ async function main() {
   console.log(
     [
       "",
-      "Wire it into Vercel:",
+      "Wire it into Vercel (both names are read; MINCH_* is the older alias):",
       `  SELF_HOSTED_LLM_URL=${url}/v1`,
+      `  MINCH_INFERENCE_URL=${url}/v1`,
       "  SELF_HOSTED_LLM_MODEL=minch-ai-v1",
+      "  MINCH_INFERENCE_MODEL=minch-ai-v1",
       "  MINCH_ENABLE_MOCK_PROVIDER=false",
+      "  # no FALLBACK_API_KEY: there is no third-party provider to fall back to",
     ].join("\n"),
   );
 }
