@@ -61,6 +61,15 @@ OpenAI-compatible `/v1/chat/completions`, model alias `minch-ai-v1`.
 `node scripts/publish-hf-space.mjs --wait 900` creates/updates it from the CLI and
 waits for `/health`; it needs `HF_TOKEN`.
 
+**Docker Spaces are no longer free.** Hugging Face answers repo creation with
+`402`: "Static Spaces are free for everyone, but hosting Gradio and Docker
+Spaces on free cpu-basic requires a PRO subscription", and the Spaces docs say
+"Gradio and Docker Spaces run on compute and require a paid plan to create: PRO
+for personal accounts, Team or Enterprise for organizations". A static Space
+cannot run llama.cpp, so the Space path needs PRO or another Docker host. The
+publish script now prints these options on `402` (exit code 2) instead of a raw
+error. Verified against account `eyueltemesgen17` (`isPro: false`).
+
 Two things the local image test pinned down, do not regress them:
 
 * `MODEL_FILE` may contain a subdirectory (`tinyllamas/stories15M-q8_0.gguf`), so

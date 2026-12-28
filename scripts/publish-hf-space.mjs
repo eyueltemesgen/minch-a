@@ -87,6 +87,24 @@ async function main() {
     console.log("space created (free CPU basic tier)");
   } else if (created.status === 409 || /already exist/i.test(JSON.stringify(created.body))) {
     console.log("space already exists; uploading a new revision");
+  } else if (created.status === 402) {
+    console.error(
+      [
+        "Hugging Face refused to create the Space:",
+        "",
+        "  Gradio and Docker Spaces on cpu-basic now require a paid plan",
+        "  (PRO for personal accounts, Team/Enterprise for organizations).",
+        "  Static Spaces remain free, but a static Space cannot run llama.cpp.",
+        "",
+        "Options:",
+        "  1. Subscribe to PRO ($9/month) and rerun this script unchanged.",
+        "  2. Run the same image on a free Docker host (docker run -p 7860:7860)",
+        "     and point SELF_HOSTED_LLM_URL at it; start.sh downloads the model",
+        "     when the image was built without build args.",
+        "  3. Use the Kaggle T4 tunnel in ml/kaggle/serve_minch_kaggle.ipynb.",
+      ].join("\n"),
+    );
+    process.exit(2);
   } else {
     console.error(`create failed (${created.status}):`, created.body);
     process.exit(1);
