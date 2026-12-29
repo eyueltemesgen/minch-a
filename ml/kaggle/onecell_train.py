@@ -9,13 +9,14 @@
 # -DCMAKE_EXE_LINKER_FLAGS="-L/usr/local/cuda/lib64/stubs -lcuda" so CMake finds
 # CUDA::cuda_driver on Kaggle instead of failing over to the CPU backend.
 
+import importlib
 import os
 import subprocess
 import sys
 from pathlib import Path
 
 REPO = "https://github.com/eyueltemesgen/minch-a"
-REF = "8ea117c4fc0b42b51838cb95bfcf8757e5fcc075"
+REF = "10ef4811accb1462d374bd74f52021a6c75bcfd4"
 WORK = os.environ.get("MINCH_WORK", "/kaggle/working")
 SRC = f"{WORK}/minch-a"
 LLAMA_DIR = f"{WORK}/llama.cpp"
@@ -43,16 +44,24 @@ def sh(cmd, cwd=None, check=False):
     return subprocess.run(cmd, cwd=cwd, check=check)
 
 
-# 0. Dependencies. Kaggle ships torch with CUDA; the rest keeps pace with it.
+# 0. Dependencies. Kaggle ships torch with CUDA, so read its version first:
+# transformers 5 refuses to load against torch below 2.6 and silently disables
+# PyTorch, which turns into a confusing failure deep inside the trainer. The
+# trainer handles both major versions, so pick the one that matches this torch.
+import torch
+
+major, minor = (int(part) for part in torch.__version__.split("+")[0].split(".")[:2])
+TRANSFORMERS = "transformers>=4.46" if (major, minor) >= (2, 6) else "transformers>=4.46,<5"
+print(f"[env] torch {torch.__version__} -> {TRANSFORMERS}", flush=True)
 sh(
     [
         sys.executable, "-m", "pip", "install", "-q", "-U",
-        "transformers>=4.46", "peft>=0.13", "accelerate>=1.0", "bitsandbytes>=0.44",
+        TRANSFORMERS, "peft>=0.13", "accelerate>=1.0", "bitsandbytes>=0.44",
         "datasets>=3.0", "boto3", "jinja2", "sentencepiece", "protobuf", "gguf",
     ],
     check=True,
 )
-import torch  # noqa: E402 - after the install above
+importlib.invalidate_caches()  # that install added packages after startup
 
 print(f"[env] torch {torch.__version__} cuda={torch.cuda.is_available()} "
       f"devices={torch.cuda.device_count()} bf16={torch.cuda.is_bf16_supported() if torch.cuda.is_available() else False}",
@@ -76,16 +85,32 @@ else:
 if sh(["git", "fetch", "-q", "--depth", "1", "origin", REF], cwd=SRC).returncode != 0:
     raise SystemExit(f"cannot fetch {REF} from {REPO}; git needs a branch, a tag, or a full 40-character SHA")
 sh(["git", "checkout", "-q", "--force", "FETCH_HEAD"], cwd=SRC, check=True)
-head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=SRC, capture_output=True, text=True).stdout.strip()
-print("[code]", head, flush=True)
+def git(*arguments):
+    return subprocess.run(["git", *arguments], cwd=SRC, capture_output=True, text=True).stdout.strip()
 
+
+head = git("rev-parse", "--short", "HEAD")
+print("[code]", head, "-", git("log", "-1", "--format=%s"), flush=True)
+
+# A notebook kernel keeps imported modules alive across cells, so a trainer that
+# an earlier run imported is handed back by the import below even after the
+# checkout replaced it on disk. The failure reads as "cannot import name" and
+# names the file, which is precisely where the function is not missing.
+for name in [name for name in list(sys.modules) if name == "ml" or name.startswith("ml.")]:
+    del sys.modules[name]
+importlib.invalidate_caches()
 sys.path.insert(0, SRC)
+
 import transformers  # noqa: E402
+import ml.train_qlora as trainer  # noqa: E402
+
+absent = [n for n in ("build_llama_cpp", "build_training_arguments", "cuda_linker_flags") if not hasattr(trainer, n)]
+if absent:
+    raise SystemExit(f"{trainer.__file__} at {head} lacks {absent}; REF={REF} is not a commit that carries them")
 from ml.train_qlora import build_llama_cpp, build_training_arguments, cuda_linker_flags  # noqa: E402
 
-print(f"[code] transformers {transformers.__version__}: TrainingArguments built through "
-      f"{build_training_arguments.__name__}, so warmup_ratio/evaluation_strategy follow the installed signature",
-      flush=True)
+print(f"[code] {trainer.__file__} | transformers {transformers.__version__} | "
+      f"TrainingArguments go through {build_training_arguments.__name__}", flush=True)
 
 # 2. llama.cpp for the GGUF step. Building here surfaces a broken toolchain
 # before an hour of training, and prints the linker flags in the log.
