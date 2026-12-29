@@ -253,3 +253,23 @@ Directory is `backend`, so deploying from `backend/` fails with "Root Directory
 backend does not exist". A dead Kaggle session degrades latency, never
 availability: re-run the cell, the hostname is unchanged, and Vercel needs no
 edit.
+
+## Fine-tuning
+
+`ml/train_qlora.py` trains QLoRA on `data/qlora-dataset.jsonl` (1,200 rows, 300
+each am/en/om/ti), merges, converts to GGUF and publishes
+`models/minch-ai-v1-Q4_K_M.gguf`, the alias `models/minch-ai-v1.gguf`, and
+`models/latest.json`. `ml/kaggle/onecell_train.py` is the one-cell Kaggle runner
+for it; `ml/kaggle/onecell_serve.py` prefers `models/latest.json` from R2, so a
+fresh fine-tune reaches production by re-running the serve cell.
+
+Labels are masked over the prompt (`encode_example`): the chat template is a
+prefix of the full rendering, so tokenising both and masking the overlap is
+exact. Context is 2048 because the longest row is 1663 tokens; at 1024 eighty
+answers were cut in half.
+
+Kaggle needs `-DCMAKE_EXE_LINKER_FLAGS="-L/usr/local/cuda/lib64/stubs -lcuda"`
+on any llama.cpp cmake configure, otherwise CMake cannot resolve
+`CUDA::cuda_driver` and the build silently degrades to CPU. Both cells get this
+from `cuda_linker_flags()`, which returns nothing when the stubs are absent so
+CPU-only hosts still link.

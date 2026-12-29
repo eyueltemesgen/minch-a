@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -39,7 +40,7 @@ DEFAULTS = {
     "batch_size": 1,
     "grad_accum": 8,
     "lr": 2e-4,
-    "max_seq": 1024,
+    "max_seq": 2048,
     "lora_r": 16,
     "lora_alpha": 32,
     "lora_dropout": 0.05,
@@ -150,9 +151,81 @@ def r2_upload_dir(client, bucket: str, prefix: str, directory: Path) -> None:
 # ------------------------------------------------------------------ training
 
 
-def format_example(tokenizer, messages: list[dict]) -> str:
-    """Chat-template the conversation; the trainer masks the prompt tokens."""
-    return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=False)
+CUDA_STUBS = Path("/usr/local/cuda/lib64/stubs")
+
+
+def cuda_linker_flags() -> list[str]:
+    """Kaggle has the CUDA toolkit but no libcuda.so in the default link path.
+
+    Pointing the linker at the driver stubs is what lets CMake resolve
+    CUDA::cuda_driver instead of failing the CUDA build and falling back to CPU.
+    """
+    if not CUDA_STUBS.exists():
+        return []
+    return [f"-DCMAKE_EXE_LINKER_FLAGS=-L{CUDA_STUBS} -lcuda"]
+
+
+def find_cmake() -> str:
+    found = shutil.which("cmake")
+    if found:
+        return found
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "cmake"], check=True)
+    found = shutil.which("cmake")
+    if found:
+        return found
+    # pip installs console scripts into ~/.local/bin, which is not always on PATH.
+    import importlib.util
+
+    spec = importlib.util.find_spec("cmake")
+    if spec and spec.origin:
+        bundled = Path(spec.origin).parent / "data" / "bin" / "cmake"
+        if bundled.exists():
+            return str(bundled)
+    raise SystemExit("cmake is not available; install it and rerun")
+
+
+def build_llama_cpp(directory: Path) -> Path:
+    """Clone llama.cpp and build llama-quantize; returns the binary path."""
+    binary = directory / "build" / "bin" / "llama-quantize"
+    if binary.exists():
+        return binary
+    if not (directory / "CMakeLists.txt").exists():
+        subprocess.run(
+            ["git", "clone", "--depth", "1", "https://github.com/ggml-org/llama.cpp", str(directory)],
+            check=True,
+        )
+    cmake = find_cmake()
+    subprocess.run(
+        [cmake, "-B", str(directory / "build"), "-DCMAKE_BUILD_TYPE=Release", "-DLLAMA_CURL=OFF",
+         "-DGGML_CUDA=OFF", *cuda_linker_flags()],
+        cwd=str(directory),
+        check=True,
+    )
+    subprocess.run(
+        [cmake, "--build", str(directory / "build"), "--target", "llama-quantize", "-j", str(os.cpu_count() or 4)],
+        cwd=str(directory),
+        check=True,
+    )
+    return binary
+
+
+def encode_example(tokenizer, messages: list[dict], max_len: int) -> tuple[list[int], list[int]]:
+    """Tokenise a conversation with the prompt masked out of the loss.
+
+    The chat template is a prefix of the full rendering, so tokenising both and
+    masking the overlap is exact; training on prompt tokens would spend most of
+    the budget teaching the model to copy questions back.
+    """
+    prompt = tokenizer.apply_chat_template(messages[:-1], tokenize=False, add_generation_prompt=True)
+    full = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=False)
+    if not full.startswith(prompt):
+        raise SystemExit("chat template is not prefix-stable; cannot mask the prompt")
+    prompt_len = len(tokenizer(prompt, add_special_tokens=False)["input_ids"])
+    input_ids = tokenizer(full, add_special_tokens=False)["input_ids"][:max_len]
+    labels = list(input_ids)
+    for index in range(min(prompt_len, len(labels))):
+        labels[index] = -100
+    return input_ids, labels
 
 
 def build_trainer(args, rows):
@@ -199,19 +272,15 @@ def build_trainer(args, rows):
     )
     model.print_trainable_parameters()
 
-    texts = [format_example(tokenizer, row["messages"]) for row in rows]
-
-    def tokenize(batch):
-        encoded = tokenizer(
-            batch["text"],
-            truncation=True,
-            max_length=args.max_seq,
-            padding=False,
-        )
-        encoded["labels"] = [ids[:] for ids in encoded["input_ids"]]
-        return encoded
-
-    dataset = Dataset.from_dict({"text": texts}).map(tokenize, batched=True, remove_columns=["text"])
+    examples = [encode_example(tokenizer, row["messages"], args.max_seq) for row in rows]
+    dataset = Dataset.from_dict(
+        {
+            "input_ids": [ids for ids, _ in examples],
+            "labels": [labels for _, labels in examples],
+        }
+    )
+    masked = sum(1 for _, labels in examples if -100 in labels)
+    print(f"[data] {masked}/{len(examples)} rows carry a masked prompt")
 
     client, bucket = r2_client()
 
@@ -276,13 +345,8 @@ def merge_and_export(args, model, tokenizer) -> Path:
     tokenizer.save_pretrained(str(merged_dir))
 
     llama_cpp = Path(os.environ.get("LLAMA_CPP_DIR", "llama.cpp"))
+    quantize = build_llama_cpp(llama_cpp)
     convert = llama_cpp / "convert_hf_to_gguf.py"
-    quantize = llama_cpp / "build" / "bin" / "llama-quantize"
-    if not convert.exists():
-        raise SystemExit(
-            f"{convert} missing. Clone llama.cpp first:\n"
-            "  git clone --depth 1 https://github.com/ggml-org/llama.cpp"
-        )
     f16 = Path("work") / f"{args.output}-f16.gguf"
     subprocess.run(
         [sys.executable, str(convert), str(merged_dir), "--outfile", str(f16), "--outtype", "f16"],
@@ -308,6 +372,7 @@ def publish_model(args, gguf: Path) -> None:
         return
     key = f"models/{args.output}-{args.gguf_quant}.gguf"
     r2_upload(client, bucket, key, gguf, content_type="application/octet-stream")
+    r2_upload(client, bucket, f"models/{args.output}.gguf", gguf, content_type="application/octet-stream")
     latest = json.dumps(
         {
             "model": args.output,

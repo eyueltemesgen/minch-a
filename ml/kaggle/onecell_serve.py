@@ -5,6 +5,7 @@
 # optionally, NGROK_STATIC_DOMAIN (defaults to the domain below).
 # Fix nothing by calling a third-party API: the model is served here.
 
+import json
 import os
 import shutil
 import subprocess
@@ -56,7 +57,8 @@ def get(url, timeout=20):
         return 0, str(error)[:200]
 
 
-# 1. The model: 1.93 GB, kept in /kaggle/working so a re-run does not fetch it twice.
+# 1. The model: our published fine-tune when R2 holds one, else the base GGUF.
+# Kept in /kaggle/working so a re-run does not fetch it twice.
 def model_ready():
     if not os.path.exists(MODEL) or os.path.getsize(MODEL) < 1_500_000_000:
         return False
@@ -64,7 +66,44 @@ def model_ready():
         return handle.read(4) == b"GGUF"
 
 
+def fetch_published():
+    """Download whatever the trainer published to R2; returns the local path."""
+    account = secret("R2_ACCOUNT_ID")
+    key_id = secret("R2_ACCESS_KEY_ID")
+    secret_key = secret("R2_SECRET_ACCESS_KEY")
+    bucket = secret("R2_BUCKET")
+    if not all((account, key_id, secret_key, bucket)):
+        print("no R2 secrets; serving the base GGUF", flush=True)
+        return None
+    import boto3
+    from botocore.config import Config
+
+    client = boto3.client(
+        "s3",
+        endpoint_url=f"https://{account}.r2.cloudflarestorage.com",
+        aws_access_key_id=key_id,
+        aws_secret_access_key=secret_key,
+        region_name="auto",
+        config=Config(signature_version="s3v4"),
+    )
+    try:
+        pointer = json.loads(client.get_object(Bucket=bucket, Key="models/latest.json")["Body"].read())
+    except Exception as error:
+        print(f"no published pointer, serving the base GGUF: {error}", flush=True)
+        return None
+    target = f"{WORK}/{os.path.basename(pointer['file'])}"
+    if os.path.exists(target) and os.path.getsize(target) > 1_000_000_000:
+        print(f"published model already on disk: {target}", flush=True)
+        return target
+    print(f"downloading {pointer['file']} ({pointer.get('bytes', 0) / 1e9:.2f} GB)", flush=True)
+    client.download_file(bucket, pointer["file"], target)
+    return target
+
+
 os.makedirs(WORK, exist_ok=True)
+published = fetch_published()
+if published:
+    MODEL = published
 if not model_ready():
     print("downloading the GGUF (~1.93 GB)", flush=True)
     done = last = 0
@@ -85,6 +124,8 @@ if not model_ready():
 print(f"model ready: {MODEL} {os.path.getsize(MODEL) / 1e9:.2f} GB", flush=True)
 
 # 2. llama.cpp with CUDA. Falls back to CPU rather than failing the cell.
+
+
 def find_cmake():
     found = shutil.which("cmake")
     if found:
@@ -108,8 +149,13 @@ CMAKE = find_cmake()
 if not os.path.exists(LLAMA_DIR):
     sh(["git", "clone", "--depth", "1", "https://github.com/ggml-org/llama.cpp", LLAMA_DIR], check=True)
 
+# Kaggle ships the CUDA toolkit without libcuda.so on the default link path, so
+# CMake cannot resolve CUDA::cuda_driver and quietly drops to the CPU backend.
+CUDA_STUBS = "/usr/local/cuda/lib64/stubs"
+LINKER = [f"-DCMAKE_EXE_LINKER_FLAGS=-L{CUDA_STUBS} -lcuda"] if os.path.isdir(CUDA_STUBS) else []
+
 if not os.path.exists(SERVER):
-    flags = ["-DCMAKE_BUILD_TYPE=Release", "-DLLAMA_CURL=OFF"]
+    flags = ["-DCMAKE_BUILD_TYPE=Release", "-DLLAMA_CURL=OFF", *LINKER]
     configured = sh([CMAKE, "-B", f"{LLAMA_DIR}/build", *flags, "-DGGML_CUDA=ON"], cwd=LLAMA_DIR).returncode == 0
     if not configured:
         print("CUDA configure failed, building CPU-only (slower tokens, still self-hosted)", flush=True)
