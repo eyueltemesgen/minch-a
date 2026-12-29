@@ -119,6 +119,8 @@ async function requestChatCompletion(
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: stream ? "text/event-stream" : "application/json",
+    // ngrok's free static domains answer browser-like GETs with an interstitial.
+    "ngrok-skip-browser-warning": "true",
   };
   if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
 
