@@ -70,6 +70,25 @@ cannot run llama.cpp, so the Space path needs PRO or another Docker host. The
 publish script now prints these options on `402` (exit code 2) instead of a raw
 error. Verified against account `eyueltemesgen17` (`isPro: false`).
 
+## Self-hosted inference: what is proven and what blocks it
+
+- `models/base/Qwen2.5-3B-Instruct-Q4_K_M.gguf` (1.93 GB) is in R2; that is the
+  key `serve_minch_kaggle.ipynb` falls back to. `ml/upload_model_r2.py` uploads
+  and verifies (use `--latest` only for a real fine-tune).
+- The full chain was validated locally against the real 3B weights through a
+  public `cloudflared` quick tunnel: `/v1/models` 200, streamed
+  `/v1/chat/completions`, backend `/api/health` with
+  `providers: [{id: self-hosted}]`, and `/api/chat` streaming with
+  `provider: self-hosted`.
+- `Qwen2.5-3B-Instruct` mangles Ethiopic: "ሰላም! እንዴት ነህ?" comes back with
+  ASCII fragments ("ነ thee") and, at temperature 0.7, occasional Chinese. That
+  is a vocabulary/quality limit of the base model, not a wiring bug; the QLoRA
+  fine-tune is the fix. Keep the temperature at or below 0.4 when the Chinese
+  leakage becomes visible.
+- The system prompt used to enumerate the four languages, which made the model
+  answer English greetings in Persian or Japanese. `src/lib/prompt.ts` now says
+  one thing: "Answer in the language and script the user writes in."
+
 Two things the local image test pinned down, do not regress them:
 
 * `MODEL_FILE` may contain a subdirectory (`tinyllamas/stories15M-q8_0.gguf`), so
