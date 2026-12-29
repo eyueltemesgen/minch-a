@@ -231,3 +231,25 @@ a GPU. `backend/scripts/export-qlora.mjs` turns the corpus into instruction pair
 
 `backend/.env.local` holds local R2 and admin tokens and is gitignored. Nothing
 secret is committed; `git ls-files | grep env.local` should stay empty.
+
+## Self-hosted inference (live)
+
+Production points at a Kaggle GPU session through a permanent ngrok domain, not
+at any third-party API:
+
+- tunnel: `https://uniformly-skilled-galley.ngrok-free.dev` (ngrok free static
+  domain, one session at a time)
+- Vercel `minchai-api`: `MINCH_INFERENCE_URL` and `SELF_HOSTED_LLM_URL` =
+  `<tunnel>/v1`, `MINCH_INFERENCE_MODEL` and `SELF_HOSTED_LLM_MODEL` =
+  `minch-ai-v1`, `MINCH_ENABLE_MOCK_PROVIDER=false`, no `FALLBACK_*` variables
+- serving cell: `ml/kaggle/onecell_serve.py` (GGUF from `bartowski`, llama.cpp
+  with `-DGGML_CUDA=ON`, CPU fallback, `llama-server --alias minch-ai-v1`)
+- wiring: `scripts/watch_tunnel.py` sets those variables, deploys, then proves
+  `/api/health` and posts am/om/ti/en greetings; pass `WATCH_URL=<tunnel>` for a
+  static domain, or R2 credentials to follow `models/tunnel.json`
+
+The deploy must run from the **repository root**: the Vercel project's Root
+Directory is `backend`, so deploying from `backend/` fails with "Root Directory
+backend does not exist". A dead Kaggle session degrades latency, never
+availability: re-run the cell, the hostname is unchanged, and Vercel needs no
+edit.

@@ -197,6 +197,22 @@ def wait_for_api():
     return None
 
 
+def read_sse(body):
+    text, provider = [], None
+    for line in body.splitlines():
+        if not line.startswith("data:"):
+            continue
+        try:
+            frame = json.loads(line[len("data:"):].strip())
+        except json.JSONDecodeError:
+            continue
+        if "text" in frame:
+            text.append(frame["text"])
+        elif "provider" in frame:
+            provider = frame["provider"]
+    return "".join(text), provider
+
+
 def chat(language, greeting):
     started = time.time()
     status, body = http(
@@ -206,18 +222,14 @@ def chat(language, greeting):
         payload={"messages": [{"role": "user", "content": greeting}], "stream": True, "maxTokens": 256},
         timeout=180,
     )
-    text = " ".join(
-        line[len("data:"):].strip()
-        for line in body.splitlines()
-        if line.startswith("data:") and "[DONE]" not in line
-    )
+    reply, provider = read_sse(body)
     return {
         "language": language,
         "greeting": greeting,
         "status": status,
         "seconds": round(time.time() - started, 1),
-        "reply": text[:400],
-        "raw": body[:600],
+        "provider": provider,
+        "reply": reply.strip()[:400],
     }
 
 
