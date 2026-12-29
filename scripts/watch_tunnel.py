@@ -8,7 +8,10 @@ notebook starts, read the report when it finishes.
 
 Environment:
   VERCEL_TOKEN                      required
-  R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET   required
+  WATCH_URL          optional; poll this URL instead of R2 (needed with a static
+                     ngrok domain, where the URL is known before the session starts)
+  R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET
+                     required unless WATCH_URL is set
   VERCEL_PROJECT     default prj_wwLSqEs7zJLHVyvEDMSndQDDIEDA
   VERCEL_CLI_CWD     default backend/
   MINCH_MODEL        default minch-ai-v1
@@ -40,6 +43,7 @@ LOG = os.environ.get("LOG_PATH", "/tmp/minch-watch.log")
 API = "https://minchai-api.vercel.app"
 CHAT = "https://minchai.vercel.app/api/chat"
 NGROK = {"ngrok-skip-browser-warning": "true"}
+WATCH_URL = os.environ.get("WATCH_URL", "").strip().rstrip("/")
 
 TOKEN = os.environ.get("VERCEL_TOKEN", "")
 
@@ -116,15 +120,19 @@ def wait_for_tunnel(deadline):
     return None
 
 
-def prove_upstream(url):
-    for attempt in range(40):
+def prove_upstream(url, deadline):
+    attempt = 0
+    while time.time() < deadline:
+        attempt += 1
         status, body = http(f"{url}/v1/models", headers=NGROK, timeout=20)
         if status == 200:
             log(f"upstream /v1/models ok: {body[:160]}")
             break
-        log(f"upstream not ready ({status}); retry {attempt + 1}")
-        time.sleep(15)
+        if attempt % 10 == 1:
+            log(f"upstream not ready ({status}); attempt {attempt}")
+        time.sleep(int(os.environ.get("PROVE_SECONDS", "30")))
     else:
+        log("upstream never answered before the deadline")
         return False
     status, body = http(
         f"{url}/v1/chat/completions",
@@ -214,19 +222,27 @@ def chat(language, greeting):
 
 
 def main():
-    missing = [k for k in ("VERCEL_TOKEN", "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET") if not os.environ.get(k)]
+    required = ["VERCEL_TOKEN"]
+    if not WATCH_URL:
+        required += ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"]
+    missing = [k for k in required if not os.environ.get(k)]
     if missing:
         log(f"missing environment: {', '.join(missing)}")
         return 1
     Path(LOG).write_text("")
-    log(f"watching models/tunnel.json for {MAX_HOURS}h")
-    pointer = wait_for_tunnel(time.time() + MAX_HOURS * 3600)
-    if not pointer:
-        log("no fresh tunnel pointer within the window")
-        return 1
+    deadline = time.time() + MAX_HOURS * 3600
+    if WATCH_URL:
+        log(f"polling {WATCH_URL} directly for {MAX_HOURS}h")
+        pointer = {"url": WATCH_URL, "model": MODEL, "source": "static-url"}
+    else:
+        log(f"watching models/tunnel.json for {MAX_HOURS}h")
+        pointer = wait_for_tunnel(deadline)
+        if not pointer:
+            log("no fresh tunnel pointer within the window")
+            return 1
     url = pointer["url"].rstrip("/")
-    if not prove_upstream(url):
-        log("upstream never answered; leaving Vercel untouched")
+    if not prove_upstream(url, deadline):
+        log("leaving Vercel untouched")
         return 1
 
     upsert_env("MINCH_INFERENCE_URL", f"{url}/v1")
