@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 REPO = "https://github.com/eyueltemesgen/minch-a"
-REF = "1c924a1"
+REF = "b7d2c3111b0b1edec2b954e0c9574a5226457e4a"
 WORK = os.environ.get("MINCH_WORK", "/kaggle/working")
 SRC = f"{WORK}/minch-a"
 LLAMA_DIR = f"{WORK}/llama.cpp"
@@ -65,7 +65,13 @@ for index in range(torch.cuda.device_count()):
 
 # 1. Our code at a known ref, plus the committed dataset.
 if not os.path.isdir(f"{SRC}/.git"):
-    sh(["git", "clone", "--depth", "1", "--branch", REF, REPO, SRC], check=True)
+    # git clone --branch takes a branch or tag, never a SHA, so fetch the ref.
+    os.makedirs(SRC, exist_ok=True)
+    sh(["git", "init", "-q", SRC], check=True)
+    sh(["git", "remote", "add", "origin", REPO], cwd=SRC, check=True)
+    if sh(["git", "fetch", "-q", "--depth", "1", "origin", REF], cwd=SRC).returncode != 0:
+        raise SystemExit(f"cannot fetch {REF} from {REPO}; git needs a branch, a tag, or a full 40-character SHA")
+    sh(["git", "checkout", "-q", "FETCH_HEAD"], cwd=SRC, check=True)
 head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=SRC, capture_output=True, text=True).stdout.strip()
 print("[code]", head, flush=True)
 
