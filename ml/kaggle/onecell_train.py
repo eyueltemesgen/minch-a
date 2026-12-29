@@ -63,20 +63,29 @@ for index in range(torch.cuda.device_count()):
     print("[env]", torch.cuda.get_device_name(index),
           f"{torch.cuda.get_device_properties(index).total_memory / 1e9:.0f} GB", flush=True)
 
-# 1. Our code at a known ref, plus the committed dataset.
+# 1. Our code at a known ref, plus the committed dataset. Always check out REF
+# instead of reusing whatever is in /kaggle/working: a clone from an earlier run
+# would silently run last week's trainer without this run's fixes.
+os.makedirs(SRC, exist_ok=True)
 if not os.path.isdir(f"{SRC}/.git"):
     # git clone --branch takes a branch or tag, never a SHA, so fetch the ref.
-    os.makedirs(SRC, exist_ok=True)
     sh(["git", "init", "-q", SRC], check=True)
     sh(["git", "remote", "add", "origin", REPO], cwd=SRC, check=True)
-    if sh(["git", "fetch", "-q", "--depth", "1", "origin", REF], cwd=SRC).returncode != 0:
-        raise SystemExit(f"cannot fetch {REF} from {REPO}; git needs a branch, a tag, or a full 40-character SHA")
-    sh(["git", "checkout", "-q", "FETCH_HEAD"], cwd=SRC, check=True)
+else:
+    sh(["git", "remote", "set-url", "origin", REPO], cwd=SRC, check=True)
+if sh(["git", "fetch", "-q", "--depth", "1", "origin", REF], cwd=SRC).returncode != 0:
+    raise SystemExit(f"cannot fetch {REF} from {REPO}; git needs a branch, a tag, or a full 40-character SHA")
+sh(["git", "checkout", "-q", "--force", "FETCH_HEAD"], cwd=SRC, check=True)
 head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=SRC, capture_output=True, text=True).stdout.strip()
 print("[code]", head, flush=True)
 
 sys.path.insert(0, SRC)
-from ml.train_qlora import build_llama_cpp, cuda_linker_flags  # noqa: E402
+import transformers  # noqa: E402
+from ml.train_qlora import build_llama_cpp, build_training_arguments, cuda_linker_flags  # noqa: E402
+
+print(f"[code] transformers {transformers.__version__}: TrainingArguments built through "
+      f"{build_training_arguments.__name__}, so warmup_ratio/evaluation_strategy follow the installed signature",
+      flush=True)
 
 # 2. llama.cpp for the GGUF step. Building here surfaces a broken toolchain
 # before an hour of training, and prints the linker flags in the log.

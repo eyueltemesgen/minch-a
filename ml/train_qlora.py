@@ -24,6 +24,7 @@ open, the training is local, and the artefact is a GGUF file we serve ourselves.
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import os
 import shutil
@@ -188,6 +189,7 @@ def build_llama_cpp(directory: Path) -> Path:
     """Clone llama.cpp and build llama-quantize; returns the binary path."""
     binary = directory / "build" / "bin" / "llama-quantize"
     if binary.exists():
+        print(f"[build] reusing {binary}")
         return binary
     if not (directory / "CMakeLists.txt").exists():
         subprocess.run(
@@ -207,6 +209,30 @@ def build_llama_cpp(directory: Path) -> Path:
         check=True,
     )
     return binary
+
+
+# transformers 5 folded warmup_ratio into warmup_steps (a float below 1 is read as
+# a ratio) and renamed evaluation_strategy. It also raises on unknown keywords
+# instead of warning, so the installed signature decides the spelling.
+TRAINING_ARG_RENAMES = {
+    "evaluation_strategy": "eval_strategy",
+    "warmup_ratio": "warmup_steps",
+    "gradient_checkpointing": "activation_checkpointing",
+}
+
+
+def build_training_arguments(TrainingArguments, values: dict):
+    accepted = set(inspect.signature(TrainingArguments.__init__).parameters)
+    kwargs = {}
+    for key, value in values.items():
+        name = key if key in accepted else TRAINING_ARG_RENAMES.get(key, key)
+        if name not in accepted:
+            print(f"[train] this transformers build has no {key}; leaving it out")
+            continue
+        if name != key:
+            print(f"[train] {key}={value} sent as {name}")
+        kwargs[name] = value
+    return TrainingArguments(**kwargs)
 
 
 def encode_example(tokenizer, messages: list[dict], max_len: int) -> tuple[list[int], list[int]]:
@@ -305,23 +331,26 @@ def build_trainer(args, rows):
             print(f"[r2] checkpoint at step {state.global_step}")
             return control
 
-    training_args = TrainingArguments(
-        output_dir=str(Path("work") / args.output),
-        num_train_epochs=args.epochs,
-        per_device_train_batch_size=args.batch_size,
-        gradient_accumulation_steps=args.grad_accum,
-        learning_rate=args.lr,
-        fp16=True,
-        logging_steps=10,
-        save_strategy="steps",
-        save_steps=200,
-        save_total_limit=args.keep_checkpoints,
-        gradient_checkpointing=True,
-        optim="paged_adamw_8bit",
-        lr_scheduler_type="cosine",
-        warmup_ratio=0.03,
-        report_to=[],
-        remove_unused_columns=False,
+    training_args = build_training_arguments(
+        TrainingArguments,
+        {
+            "output_dir": str(Path("work") / args.output),
+            "num_train_epochs": args.epochs,
+            "per_device_train_batch_size": args.batch_size,
+            "gradient_accumulation_steps": args.grad_accum,
+            "learning_rate": args.lr,
+            "fp16": True,
+            "logging_steps": 10,
+            "save_strategy": "steps",
+            "save_steps": 200,
+            "save_total_limit": args.keep_checkpoints,
+            "gradient_checkpointing": True,
+            "optim": "paged_adamw_8bit",
+            "lr_scheduler_type": "cosine",
+            "warmup_ratio": 0.03,
+            "report_to": [],
+            "remove_unused_columns": False,
+        },
     )
 
     collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
