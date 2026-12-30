@@ -33,6 +33,38 @@ Two deployment traps, both hit in practice:
    to Vercel's file tracer. Without `outputFileTracingIncludes` in
    `next.config.ts` the deployed API ships with no shards and answers every
    question with "found nothing in the offline packs" while local tests pass.
+3. The root `.vercelignore` excludes `/clients` so backend deploys stay small.
+   A client deploy therefore needs that file swapped for a backend-excluding
+   version, plus `.vercel/project.json` repointed at `minchai`; restore both
+   afterwards or the next `minchai-api` deploy silently uploads the wrong tree.
+
+### Postgres (Supabase)
+
+`db.<ref>.supabase.co` is IPv6-only and unreachable from Vercel and most IPv4
+hosts, so every tool must use the Supavisor pooler:
+
+| Use | URL |
+| --- | --- |
+| Migrations (`prisma db push`, `db execute`) | `aws-1-eu-west-1.pooler.supabase.com:5432` |
+| Runtime (serverless) | same host `:6543` with `?pgbouncer=true&connection_limit=1` |
+
+The direct host hanging for minutes is the symptom; the pooler answers in
+seconds. `prisma/sql/pgvector-indexes.sql` holds the HNSW + trigram indexes and
+is applied with `npx prisma db execute --file ...`.
+
+### Developer portal and admin
+
+| Surface | Path | Auth |
+| --- | --- | --- |
+| Portal | `/developers` | scrypt password + `minch_dev_session` cookie (token hashed at rest) |
+| Admin | `/admin` | `ADMIN_SECRET` (or admin-role login) via `x-admin-secret` |
+| Public API | `/v1/chat/completions` | `Authorization: Bearer minch_live_…` |
+
+`/v1/*` is a rewrite of `/api/v1/*` with permissive CORS, so the documented
+endpoint matches what developers paste into their clients. Every API call writes
+one `usage_logs` row; the write is awaited because a fire-and-forget promise is
+dropped when the serverless function freezes. Quota checks read that table, so
+`usage_logs` must exist before the first request after a cold deploy.
 
 ## Inference
 
