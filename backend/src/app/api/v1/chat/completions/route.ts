@@ -33,7 +33,7 @@ import { getPlan } from "@/lib/devapi/plans";
 import { detectLanguageHint, isSmallTalk } from "@/lib/devapi/text";
 import { buildSystemPrompt, CAPABILITIES, type Capability } from "@/lib/prompt";
 import { getEnv } from "@/lib/env";
-import { ProviderChainError, completeChat, streamChat } from "@/lib/providers/router";
+import { ProviderChainError, buildProviderConfigs, completeChat, streamChat } from "@/lib/providers/router";
 import { MODEL_HINTS, type ChatMessage, type ModelHint } from "@/lib/providers/types";
 import { rateLimit } from "@/lib/rate-limit";
 import { SSE_DONE, SSE_HEADERS, sseData, sseEvent } from "@/lib/sse";
@@ -324,14 +324,15 @@ export async function POST(request: NextRequest): Promise<Response> {
     return sseStream(offlineChunks(), () => recordUsage(record, { knowledgeHits: hits.length }));
   };
 
-  // Knowledge-first: answer from the bundled knowledge base without any compute.
-  if (body.knowledge_first && confident) {
+  // Knowledge-first is an offline mode, not a shortcut: with a model configured
+  // the hits become grounding and the model writes the answer.
+  const hasProvider = buildProviderConfigs().length > 0;
+  if (body.knowledge_first && confident && !hasProvider) {
     return offline("knowledge_first");
   }
 
-  // Same no-match contract as /api/chat: a 200 refusal, filtered suggestions,
-  // and the question logged so it can be added to the packs.
-  if (!confident) {
+  // Same no-match contract as /api/chat, but only when no model can answer.
+  if (!confident && !hasProvider) {
     const partial = await suggestFromHits(hits, userText, 3);
     const suggestions = partial.length > 0 ? partial : await suggestLocalTopics(userText, 3);
     if (userText) {

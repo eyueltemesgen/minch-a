@@ -11,6 +11,8 @@ import { readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { deserialize, serialize } from "node:v8";
 
+import { isCourtesyWord } from "@/lib/devapi/text";
+
 
 export interface LocalEntry {
   id: string;
@@ -687,7 +689,11 @@ export async function searchLocalKnowledge(query: string, options: SearchOptions
   if (entries.length === 0) {
     return [];
   }
-  const queryTokens = tokenize(query);
+  const rawTokens = tokenize(query);
+  // "ሰላም! ስምህ ማን ነው?" is a greeting plus a question. Keeping the greeting as a
+  // search term ranked ፍኖተ ሰላም (a town) above the coffee articles asked for.
+  const contentTokens = rawTokens.filter((token) => !isCourtesyWord(token));
+  const queryTokens = contentTokens.length > 0 ? contentTokens : rawTokens;
   const weights = expandQueryTokens(queryTokens);
   const synonyms = await loadSynonyms(knowledgeDir());
   addSynonyms(weights, queryTokens, synonyms);
@@ -722,12 +728,38 @@ export async function searchLocalKnowledge(query: string, options: SearchOptions
   return hits.slice(0, limit);
 }
 
+/**
+ * Wikipedia scrapes carry citation debris: "reference 1 http://… Archived ማርች
+ * 20, 2015 at the Wayback Machine", bare URLs, "[3]". None of it belongs in an
+ * answer or in a prompt, so it is removed at render time.
+ */
+const CITATION_NOISE: Array<[RegExp, string]> = [
+  [/\breference\s*\d+\b.*$/gimu, " "],
+  [/\bArchived\b[^\n]*?Wayback Machine\b[^\n]*/giu, " "],
+  [/\bRetrieved\b[^.\n]*/giu, " "],
+  [/\(?\s*https?:\/\/\S+\s*\)?/gu, " "],
+  [/\[\s*\d+\s*\]/gu, " "],
+];
+
+export function cleanPassage(text: string): string {
+  let cleaned = text;
+  for (const [pattern, replacement] of CITATION_NOISE) {
+    cleaned = cleaned.replace(pattern, replacement);
+  }
+  return cleaned
+    .replace(/[ \t]+/gu, " ")
+    .replace(/\s+([.,;:!?።፣])/gu, "$1")
+    .replace(/^[\s,;:.፣።-]+/u, "")
+    .replace(/\s{2,}/gu, " ")
+    .trim();
+}
+
 /** Extractive answer: the top passages, attributed. Never invented. */
 export function buildKnowledgeAnswer(hits: LocalHit[]): string {
   return hits
     .map((hit) => {
-      const body = hit.content.slice(0, MAX_CONTENT_PER_HIT).trim();
-      return `**${hit.title}**\n${body}`;
+      const body = cleanPassage(hit.content.slice(0, MAX_CONTENT_PER_HIT));
+      return body ? `**${hit.title}**\n${body}` : `**${hit.title}**`;
     })
     .join("\n\n");
 }
@@ -748,7 +780,7 @@ export function formatKnowledgeContext(hits: LocalHit[], maxChars = 2000): strin
   let remaining = maxChars;
   for (const [index, hit] of hits.entries()) {
     if (remaining <= 0) break;
-    const body = clipToBudget(hit.content.trim(), Math.min(MAX_CONTENT_PER_HIT, remaining));
+    const body = clipToBudget(cleanPassage(hit.content), Math.min(MAX_CONTENT_PER_HIT, remaining));
     if (!body) break;
     passages.push(`[${index + 1}] ${hit.title} (${hit.category})\n${body}`);
     remaining -= body.length;

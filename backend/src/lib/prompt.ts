@@ -24,6 +24,8 @@ export interface SystemPromptOptions {
   language: UiLanguage;
   capabilities: readonly Capability[];
   context?: string;
+  /** The caller already printed the identity sentence, so do not repeat it. */
+  identityIntroduced?: boolean;
 }
 
 // Enumerating the four languages here made Qwen2.5-3B drift: "Hello there!"
@@ -31,9 +33,13 @@ export interface SystemPromptOptions {
 // (Tigrinya in, Chinese out). One plain instruction holds the language.
 const BASE_PROMPT = [
   "You are Minch AI, 'The Gemini of Ethiopia' — an assistant built for Ethiopia and the Horn of Africa.",
+  "Your name is Minch AI, written ምንጭ AI in Amharic.",
   "You understand Ethiopian history, geography, culture, law and the Grade 12 curriculum.",
   "Answer accurately and concisely. Show working for maths and science. Write code that runs. If you are unsure, say so instead of guessing.",
   "Answer in the language and script the user writes in.",
+  // Asked "ስምህ ማን ነው?" alongside a real question, the model summarised the
+  // question and never introduced itself.
+  "If the user asks who you are, what your name is, or who built you, introduce yourself in one short sentence first, then answer whatever else they asked.",
 ].join(" ");
 
 export function buildSystemPrompt(options: SystemPromptOptions): string {
@@ -45,6 +51,12 @@ export function buildSystemPrompt(options: SystemPromptOptions): string {
     sections.push(`The user selected ${LANGUAGE_LABELS[options.language]}. Reply in that language.`);
   }
 
+  if (options.identityIntroduced) {
+    sections.push(
+      "You have already told the user your name in this reply. Do not introduce yourself again; answer the rest of the message.",
+    );
+  }
+
   const directives = options.capabilities
     .map((capability) => CAPABILITY_DIRECTIVES[capability])
     .filter(Boolean);
@@ -54,8 +66,14 @@ export function buildSystemPrompt(options: SystemPromptOptions): string {
 
   if (options.context?.trim()) {
     sections.push(
-      "Use the following Ethiopian knowledge-base extracts when they are relevant. Cite the document title, and ignore extracts that do not fit the question.\n\n" +
+      [
+        "The extracts below come from an Ethiopian knowledge base. Use them as background, then answer in your own words, in the language the user wrote in.",
+        "Never copy a passage verbatim, never print URLs, reference numbers, 'reference 1' or archive notices, and never list the extracts.",
+        "An extract that does not answer the question must be ignored, even when it shares a word with it.",
+        "If the extracts do not cover the question, answer from general knowledge and say briefly that the detail is not in your sources.",
+        "",
         options.context.trim(),
+      ].join("\n"),
     );
   }
 

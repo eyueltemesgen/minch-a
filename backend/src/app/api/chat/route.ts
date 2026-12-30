@@ -14,7 +14,13 @@ import {
   formatKnowledgeContext as formatLocalKnowledgeContext,
   searchLocalKnowledge,
 } from "@/lib/devapi/local-knowledge";
-import { buildSmallTalkAnswer, detectLanguageHint, isSmallTalk } from "@/lib/devapi/text";
+import {
+  buildIdentityAnswer,
+  buildSmallTalkAnswer,
+  detectLanguageHint,
+  isIdentityQuestion,
+  isSmallTalk,
+} from "@/lib/devapi/text";
 import { recordExchange, recordUnanswered } from "@/lib/devapi/memory";
 import { clientKeyFromHeaders, rateLimit } from "@/lib/rate-limit";
 import { formatKnowledgeContext, retrieveKnowledge } from "@/lib/rag";
@@ -34,6 +40,8 @@ export const maxDuration = 60;
 /** Label used when an answer comes from downloaded packs, not from a model. */
 const OFFLINE_PROVIDER = "local_knowledge_offline";
 const NO_MATCH_PROVIDER = "local_knowledge_nomatch";
+/** Minimum title coverage for a hit to be worth showing the model. */
+const MIN_GROUNDING_COVERAGE = 0.05;
 
 /** Thrown to answer from knowledge on purpose, not because a provider failed. */
 class KnowledgeFirst extends Error {}
@@ -150,10 +158,13 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
   const answerLanguage = localHits[0]?.language ?? queryLanguage;
   const offlineAnswer = (): string => {
-    if (localHits.length === 0) {
-      return "";
+    // No model and nothing relevant: answer "I could not reach the model"
+    // rather than dumping passages that share a single word with the question.
+    if (localHits.length === 0 || !relevant) {
+      // Still answer "who are you?" without a model; it needs no retrieval.
+      return identityPrefix;
     }
-    const body = buildKnowledgeAnswer(localHits);
+    const body = buildKnowledgeAnswer(localHits.slice(0, 2));
     // Never switch languages silently: say where the answer came from.
     if (answerLanguage === queryLanguage) {
       return body;
@@ -161,6 +172,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     return `${buildCrossLanguageNote(queryLanguage, answerLanguage)}\n\n${body}`;
   };
   const env = getEnv();
+  const hasProvider = buildProviderConfigs().length > 0;
   const topHit = localHits[0];
   // Score alone is not enough: "Who won the 2018 World Cup final?" scored 3 by
   // matching the word "cup" in an Ethiopian Cup article. Require the title to
@@ -168,20 +180,23 @@ export async function POST(request: NextRequest): Promise<Response> {
   // "ሰላም! እንዴት ነህ?" matches the article about peace, so a courtesy is not a
   // knowledge question: let the model answer it, and never quote Wikipedia.
   const smallTalk = isSmallTalk(lastUserMessage.content);
-  const answerFromKnowledge =
-    !smallTalk &&
-    env.MINCH_KNOWLEDGE_FIRST &&
-    (topHit?.score ?? 0) >= env.MINCH_KNOWLEDGE_CONFIDENCE &&
-    (topHit?.coverage ?? 0) >= 0.6 &&
-    topHit?.keyMatched === true;
-  const hasProvider = buildProviderConfigs().length > 0;
+  // Knowledge-first is an offline mode, not a shortcut. While a model is
+  // configured it always writes the answer, with the same hits as grounding;
+  // quoting Wikipedia instead of generating is what produced raw dumps.
+  const relevant = (topHit?.coverage ?? 0) >= 0.6 && topHit?.keyMatched === true;
+  const answerFromKnowledge = !hasProvider && !smallTalk && env.MINCH_KNOWLEDGE_FIRST && relevant;
+  // "ስምህ ማን ነው?" must never be swallowed by a knowledge answer. The model is
+  // told to introduce itself first; offline, this line does it.
+  const identityPrefix = isIdentityQuestion(lastUserMessage.content)
+    ? buildIdentityAnswer(queryLanguage)
+    : "";
 
   const conversationId = payload.conversationId ?? randomUUID();
   const assistantMessageId = randomUUID();
   const startedAt = Date.now();
 
   if (!hasProvider && smallTalk) {
-    const answer = buildSmallTalkAnswer(queryLanguage);
+    const answer = [identityPrefix, buildSmallTalkAnswer(queryLanguage)].filter(Boolean).join("\n\n");
     const payloadOut = {
       conversationId,
       messageId: assistantMessageId,
@@ -215,7 +230,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     // bare year or an unrelated biography is noise: require real title coverage.
     const partial = await suggestFromHits(localHits, lastUserMessage.content, 3);
     const suggestions = partial.length > 0 ? partial : await suggestLocalTopics(lastUserMessage.content, 3);
-    const answer = buildNoMatchAnswer(queryLanguage, suggestions);
+    const answer = [identityPrefix, buildNoMatchAnswer(queryLanguage, suggestions)].filter(Boolean).join("\n\n");
     const latencyMs = Date.now() - startedAt;
     const payloadOut = {
       conversationId,
@@ -267,21 +282,26 @@ export async function POST(request: NextRequest): Promise<Response> {
     return new Response(body, { headers: SSE_HEADERS });
   }
 
+  // A hit that shares one word with the question is worse than no context:
+  // "ስምህ ማን ነው?" matched an article about the Lord's Prayer, and the model
+  // answered from it. Keep only hits whose title carries the question's terms.
+  const groundingHits = localHits
+    .filter((hit) => (hit.coverage ?? 0) >= MIN_GROUNDING_COVERAGE)
+    .slice(0, 3);
   let knowledgeContext = "";
   if (!smallTalk && (payload.useKnowledge || payload.capabilities.includes("deep-research"))) {
     const hits = await retrieveKnowledge(lastUserMessage.content);
     if (hits.length > 0) {
       knowledgeContext = formatKnowledgeContext(hits);
-    } else if (localHits.length > 0) {
+    } else if (groundingHits.length > 0) {
       // Vector RAG needs an embedding endpoint; the offline shards do not.
-      knowledgeContext = formatLocalKnowledgeContext(localHits, env.MINCH_GROUNDING_MAX_CHARS);
+      knowledgeContext = formatLocalKnowledgeContext(groundingHits, env.MINCH_GROUNDING_MAX_CHARS);
     }
   }
-  if (!smallTalk && !knowledgeContext && localHits.length > 0) {
-    // Always hand the self-hosted model the Ethiopian entries we just matched:
-    // it answers in the asker's language, grounded in the same corpus the
-    // knowledge-first path quotes.
-    knowledgeContext = formatLocalKnowledgeContext(localHits, env.MINCH_GROUNDING_MAX_CHARS);
+  if (!smallTalk && !knowledgeContext && groundingHits.length > 0) {
+    // Hand the self-hosted model the Ethiopian entries we just matched: it
+    // answers in the asker's language, grounded in the corpus it can cite.
+    knowledgeContext = formatLocalKnowledgeContext(groundingHits, env.MINCH_GROUNDING_MAX_CHARS);
   }
 
   const messages: ChatMessage[] = [
@@ -291,6 +311,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         language: payload.language,
         capabilities: payload.capabilities,
         context: knowledgeContext || undefined,
+        identityIntroduced: Boolean(identityPrefix),
       }),
     },
     ...payload.messages,
@@ -325,19 +346,20 @@ export async function POST(request: NextRequest): Promise<Response> {
         payload.model,
       );
       const latencyMs = Date.now() - startedAt;
+      const answerText = [identityPrefix, result.text].filter(Boolean).join("\n\n");
       void recordExchange({
         ts: new Date(startedAt).toISOString(),
         messageId: assistantMessageId,
         conversationId,
         question: lastUserMessage.content,
-        answer: result.text,
+        answer: answerText,
         provider: result.provider.id,
         language: payload.language,
       });
       const persisted = await finishExchange({
         conversationId,
         messageId: assistantMessageId,
-        text: result.text,
+        text: answerText,
         model: result.model,
         provider: result.provider.id,
         latencyMs,
@@ -348,7 +370,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         {
           conversationId,
           messageId: assistantMessageId,
-          text: result.text,
+          text: answerText,
           provider: result.provider.id,
           model: result.model,
           usage: result.usage ?? null,
@@ -415,6 +437,9 @@ export async function POST(request: NextRequest): Promise<Response> {
         messageId: assistantMessageId,
         language: payload.language,
       });
+      if (identityPrefix) {
+        send("delta", { text: `${identityPrefix}\n\n` });
+      }
 
       const timeoutSignal = AbortSignal.timeout(getEnv().GENERATION_TIMEOUT_MS);
       const signal = request.signal
@@ -462,19 +487,20 @@ export async function POST(request: NextRequest): Promise<Response> {
         }
 
         const latencyMs = Date.now() - startedAt;
+        const answerText = [identityPrefix, text].filter(Boolean).join("\n\n");
         void recordExchange({
           ts: new Date(startedAt).toISOString(),
           messageId: assistantMessageId,
           conversationId,
           question: lastUserMessage.content,
-          answer: text,
+          answer: answerText,
           provider: providerId,
           language: payload.language,
         });
         const persisted = await finishExchange({
           conversationId,
           messageId: assistantMessageId,
-          text,
+          text: answerText,
           model,
           provider: providerId,
           latencyMs,

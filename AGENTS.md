@@ -273,3 +273,14 @@ on any llama.cpp cmake configure, otherwise CMake cannot resolve
 `CUDA::cuda_driver` and the build silently degrades to CPU. Both cells get this
 from `cuda_linker_flags()`, which returns nothing when the stubs are absent so
 CPU-only hosts still link.
+
+The chat route answers from the knowledge packs only when no provider is
+configured; a reachable model always writes the answer, with the matched
+entries as grounding. Quoting packs while a model is up produced raw Wikipedia
+dumps (four articles, URLs and "reference 1" debris included). Grounding drops
+any hit whose title coverage is under 0.05, because "ስምህ ማን ነው?" matched an
+article about the Lord's Prayer. Courtesy words are removed from the query
+before scoring, or "ሰላም" ranks the town ፍኖተ ሰላም above the coffee entries. Identity
+questions get `buildIdentityAnswer` prepended in the asker's language, since a
+3B model does not reliably introduce itself.
+

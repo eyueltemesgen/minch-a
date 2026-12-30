@@ -98,3 +98,32 @@ const GREETING_BY_LANGUAGE: Record<string, string> = {
 export function buildSmallTalkAnswer(language: string): string {
   return GREETING_BY_LANGUAGE[language] ?? GREETING_BY_LANGUAGE.en ?? "";
 }
+
+/** Courtesy words are not search terms: "ሰላም! ስምህ ማን ነው?" must not rank a town called ፍኖተ ሰላም. */
+export function isCourtesyWord(word: string): boolean {
+  return COURTESY_WORDS.has(word.toLowerCase());
+}
+
+const IDENTITY_PATTERNS = [
+  /ስምህ|ስምሽ|ስምዎ|ማን\s*ነህ|ማን\s*ነሽ|አንተ\s*ማን|እርስዎ\s*ማን|ማን\s*ይባላል|ስምህን/iu,
+  /ሽምካ|መን\s*ዲኻ|መን\s*ኢኻ|ኣነ\s*መን/iu,
+  /maqaan\s*kee|maqaa\s*kee|eenyu\s*dha|ati\s*eenyu|maqaan\s*kee\s*maal/iu,
+  /\b(what('| i)?s?\s+your\s+name|who\s+are\s+you|what\s+are\s+you|introduce\s+yourself|who\s+made\s+you|who\s+built\s+you)\b/iu,
+];
+
+/** True when the message asks who Minch AI is, in any of the four languages. */
+export function isIdentityQuestion(text: string): boolean {
+  return IDENTITY_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+const IDENTITY_ANSWER: Record<string, string> = {
+  am: "እኔ ምንጭ AI (Minch AI) ነኝ። ለኢትዮጵያና ለአፍሪካ ቀንድ የተሰራ የረዳት አገልግሎት ነኝ።",
+  ti: "ኣነ ምንጭ AI (Minch AI) እየ። ንኢትዮጵያን ንቀርኒ ኣፍሪቃን ዝተሰርሐ ሓጋዚ እየ።",
+  om: "Ani Minch AI dha. Gargaaraa Itoophiyaa fi Gaanfa Afrikaaf qophaa'e.",
+  en: "I am Minch AI, an assistant built for Ethiopia and the Horn of Africa.",
+};
+
+/** Offline identity answer, used only when no model can be reached. */
+export function buildIdentityAnswer(language: string): string {
+  return IDENTITY_ANSWER[language] ?? IDENTITY_ANSWER.en ?? "";
+}

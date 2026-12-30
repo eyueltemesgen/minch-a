@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildSmallTalkAnswer, isSmallTalk } from "../src/lib/devapi/text.ts";
+import {
+  buildIdentityAnswer,
+  buildSmallTalkAnswer,
+  isIdentityQuestion,
+  isSmallTalk,
+} from "../src/lib/devapi/text.ts";
 
 test("courtesies are recognised in all four languages", () => {
   for (const greeting of [
@@ -48,4 +53,22 @@ test("the greeting fallback speaks the asked language", () => {
   assert.match(buildSmallTalkAnswer("om"), /Akkam/);
   assert.match(buildSmallTalkAnswer("en"), /Hello/);
   assert.equal(buildSmallTalkAnswer("fr"), buildSmallTalkAnswer("en"));
+});
+
+test("identity questions are recognised in all four languages", () => {
+  for (const question of [
+    "ስምህ ማን ነው?",
+    "ሰላም! ስምህ ማን ነው? ስለ ኢትዮጵያ ቡና በአጭሩ ንገረኝ።",
+    "አንተ ማን ነህ",
+    "ሽምካ መን ይኸውን",
+    "maqaan kee eenyu",
+    "who are you?",
+    "What is your name?",
+  ]) {
+    assert.equal(isIdentityQuestion(question), true, `expected an identity question: ${question}`);
+  }
+  assert.equal(isIdentityQuestion("ስለ ኢትዮጵያ ቡና ንገረኝ"), false);
+  assert.match(buildIdentityAnswer("am"), /ምንጭ/);
+  assert.match(buildIdentityAnswer("en"), /Minch AI/);
+  assert.match(buildIdentityAnswer("om"), /Minch/);
 });

@@ -50,8 +50,9 @@ const EnvSchema = z.object({
 
   DATABASE_URL: optionalString,
 
-  // Knowledge answers when a hit is at least this strong (3 = title/keyword
-  // match). Below it the provider — local or the opt-in cloud fallback — answers.
+  // Offline only: with no provider configured, answer from the packs when a hit
+  // is this strong. A configured model always writes the answer instead, with
+  // the same hits as grounding.
   MINCH_KNOWLEDGE_FIRST: z.preprocess(
     (value) => (value === undefined || value === "" ? true : value === true || value === "true" || value === "1"),
     z.boolean(),

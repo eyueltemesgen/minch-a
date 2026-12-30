@@ -16,6 +16,7 @@ import {
   buildKnowledgeAnswer,
   suggestLocalTopics,
   formatKnowledgeContext,
+  cleanPassage,
   loadLocalKnowledge,
   resetKnowledgeCache,
   scoreEntry,
@@ -238,4 +239,45 @@ test("formatKnowledgeContext tells the model not to guess", () => {
   assert.match(context, /Ground every factual claim/);
   assert.match(context, /\[1\] የኢትዮጵያ ዋና ከተማ/);
   assert.equal(formatKnowledgeContext([]), "");
+});
+
+test("citation debris never reaches the user or the model", () => {
+  const dirty =
+    "ፍኖተ ሰላም በጎጃም እምብርት ላይ የምትገኝ ከተማ ናት። reference 1 http://www.mwud.gov.et/web/finoteselam/home Archived ማርች 20, 2015 at the Wayback Machine";
+  const clean = cleanPassage(dirty);
+  assert.doesNotMatch(clean, /https?:\/\//);
+  assert.doesNotMatch(clean, /reference\s*1/i);
+  assert.doesNotMatch(clean, /Wayback/i);
+  assert.match(clean, /ፍኖተ ሰላም/);
+
+  const answer = buildKnowledgeAnswer([{ ...AMHARIC, content: dirty, score: 5 }]);
+  assert.doesNotMatch(answer, /https?:\/\//);
+  const context = formatKnowledgeContext([{ ...AMHARIC, content: dirty, score: 5 }]);
+  assert.doesNotMatch(context, /https?:\/\//);
+  assert.doesNotMatch(context, /reference\s*1/i);
+});
+
+test("a greeting word does not steer retrieval to an unrelated article", async () => {
+  // The reported failure: "ሰላም" ranked ፍኖተ ሰላም (a town) above the coffee entries
+  // the user actually asked about. Earlier tests repoint the knowledge dir, so
+  // pin it at the shipped corpus for this one.
+  const previous = process.env.MINCH_BUILTIN_KNOWLEDGE_DIR;
+  process.env.MINCH_BUILTIN_KNOWLEDGE_DIR = "knowledge";
+  resetKnowledgeCache();
+  let hits: Awaited<ReturnType<typeof searchLocalKnowledge>> = [];
+  try {
+    hits = await searchLocalKnowledge("ሰላም! ስምህ ማን ነው? ስለ ኢትዮጵያ ቡና በአጭሩ ንገረኝ።", {
+      language: "am",
+      limit: 4,
+    });
+  } finally {
+    process.env.MINCH_BUILTIN_KNOWLEDGE_DIR = previous;
+    resetKnowledgeCache();
+  }
+  assert.ok(hits.length > 0, "coffee entries should still be found");
+  assert.ok(
+    hits.every((hit) => !hit.title.includes("ፍኖተ ሰላም")),
+    `greeting ranked an unrelated town: ${hits.map((hit) => hit.title).join(", ")}`,
+  );
+  assert.ok(hits.some((hit) => hit.title.includes("ቡና")), "expected a coffee entry");
 });
