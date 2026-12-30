@@ -1,5 +1,5 @@
 # Minch AI: one Kaggle GPU cell that QLoRA-tunes Qwen2.5-3B-Instruct on the
-# 1,200-row am/en/om/ti set and publishes the merged Q4_K_M GGUF to R2.
+# 5,000-row am/en/om/ti set and publishes the merged Q4_K_M GGUF to R2.
 #
 # Paste the whole cell, pick GPU T4 x2 and Internet on, add the four R2 secrets,
 # then Run. Nothing leaves the session except the GGUF you publish yourself.
@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 REPO = "https://github.com/eyueltemesgen/minch-a"
-REF = "0546c0bb4ffd9e64240f64be0d6ceb748be1bc31"
+REF = "e3aba36038e924f0ddd49ece7ee9948d8ac45294"
 WORK = os.environ.get("MINCH_WORK", "/kaggle/working")
 SRC = f"{WORK}/minch-a"
 LLAMA_DIR = f"{WORK}/llama.cpp"
