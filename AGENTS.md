@@ -256,8 +256,8 @@ edit.
 
 ## Fine-tuning
 
-`ml/train_qlora.py` trains QLoRA on `data/qlora-dataset.jsonl` (1,200 rows, 300
-each am/en/om/ti), merges, converts to GGUF and publishes
+`ml/train_qlora.py` trains QLoRA on `data/qlora-dataset.jsonl` (5,000 rows,
+1,250 each am/en/om/ti), merges, converts to GGUF and publishes
 `models/minch-ai-v1-Q4_K_M.gguf`, the alias `models/minch-ai-v1.gguf`, and
 `models/latest.json`. `ml/kaggle/onecell_train.py` is the one-cell Kaggle runner
 for it; `ml/kaggle/onecell_serve.py` prefers `models/latest.json` from R2, so a
@@ -283,4 +283,26 @@ article about the Lord's Prayer. Courtesy words are removed from the query
 before scoring, or "ሰላም" ranks the town ፍኖተ ሰላም above the coffee entries. Identity
 questions get `buildIdentityAnswer` prepended in the asker's language, since a
 3B model does not reliably introduce itself.
+
+The dataset is built by `backend/scripts/build_minch_dataset.py`, not by the
+older `export-qlora.mjs`. That exporter turned raw Wikipedia into answers and
+produced the degenerate adapter: Tchaikovsky's 1812 Overture in Amharic,
+"reference 1 http://…" tails, 640-character paragraphs. The builder composes
+121 curated facts (each written separately in all four languages), 18 dialogue
+rows, 12 advice rows and 2,002 compressed Horn-of-Africa corpus rows. Rows are
+rejected if they contain CJK, a URL or a citation tail, and am/ti answers must
+be Ge'ez-dominant.
+
+Re-run it after editing the banks:
+
+```
+cd backend/scripts && python3 build_minch_dataset.py --knowledge ../knowledge \
+  --out ../../data/qlora-dataset.jsonl
+```
+
+Checkpoints live under `models/minch-ai-v1/checkpoints/` and
+`models/minch-ai-v1/adapter-last/`. `--resume-from` is opt-in, so a stale
+snapshot is never picked up by accident, but clear both prefixes before a run
+that must start at step 1; a running Kaggle session re-uploads them every
+thirty minutes.
 
