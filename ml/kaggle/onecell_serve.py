@@ -92,9 +92,14 @@ def fetch_published():
         print(f"no published pointer, serving the base GGUF: {error}", flush=True)
         return None
     target = f"{WORK}/{os.path.basename(pointer['file'])}"
+    expected = pointer.get("bytes") or 0
     if os.path.exists(target) and os.path.getsize(target) > 1_000_000_000:
-        print(f"published model already on disk: {target}", flush=True)
-        return target
+        # Same name, different build: a republished pointer must not be served
+        # from the file an earlier session left behind.
+        if not expected or os.path.getsize(target) == expected:
+            print(f"published model already on disk: {target}", flush=True)
+            return target
+        print(f"{target} does not match the pointer ({expected} bytes); refetching", flush=True)
     print(f"downloading {pointer['file']} ({pointer.get('bytes', 0) / 1e9:.2f} GB)", flush=True)
     client.download_file(bucket, pointer["file"], target)
     return target

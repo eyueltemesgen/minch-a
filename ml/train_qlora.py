@@ -254,6 +254,32 @@ def encode_example(tokenizer, messages: list[dict], max_len: int) -> tuple[list[
     return input_ids, labels
 
 
+class MaskedPromptCollator:
+    """Pad a batch and keep the prompt mask intact.
+
+    DataCollatorForLanguageModeling rebuilds labels from input_ids, which throws
+    away the -100 mask from encode_example and trains the model to write its own
+    questions and chat markup. That surfaced as looping, off-language answers.
+    """
+
+    def __init__(self, tokenizer) -> None:
+        self.pad_id = tokenizer.pad_token_id
+
+    def __call__(self, features: list[dict]) -> dict:
+        import torch
+
+        width = max(len(feature["input_ids"]) for feature in features)
+        batch: dict[str, list[list[int]]] = {"input_ids": [], "attention_mask": [], "labels": []}
+        for feature in features:
+            ids = feature["input_ids"]
+            labels = feature["labels"]
+            pad = width - len(ids)
+            batch["input_ids"].append(ids + [self.pad_id] * pad)
+            batch["attention_mask"].append([1] * len(ids) + [0] * pad)
+            batch["labels"].append(labels + [-100] * pad)
+        return {name: torch.tensor(values, dtype=torch.long) for name, values in batch.items()}
+
+
 def build_trainer(args, rows):
     import torch
     from datasets import Dataset
@@ -262,7 +288,6 @@ def build_trainer(args, rows):
         AutoModelForCausalLM,
         AutoTokenizer,
         BitsAndBytesConfig,
-        DataCollatorForLanguageModeling,
         Trainer,
         TrainerCallback,
         TrainingArguments,
@@ -353,7 +378,7 @@ def build_trainer(args, rows):
         },
     )
 
-    collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
+    collator = MaskedPromptCollator(tokenizer)
     trainer = Trainer(
         model=model,
         args=training_args,
@@ -364,14 +389,63 @@ def build_trainer(args, rows):
     return trainer, model, tokenizer
 
 
-def merge_and_export(args, model, tokenizer) -> Path:
-    """Merge the adapter, convert to GGUF and quantise. Returns the .gguf path."""
-    import torch
+VOCAB_FILES = (
+    "tokenizer.json",
+    "vocab.json",
+    "merges.txt",
+    "tokenizer_config.json",
+    "special_tokens_map.json",
+    "added_tokens.json",
+)
 
-    merged = model.merge_and_unload()
+
+def stage_base_tokenizer(model: str, target: Path) -> list[str]:
+    """Copy the base model's original tokenizer files next to merged weights.
+
+    convert_hf_to_gguf identifies the BPE pre-tokenizer by hashing tokenizer.json.
+    transformers rewrites that file whenever it saves one, so the copy left behind
+    by training hashes to something llama.cpp has never seen and the conversion
+    dies with "BPE pre-tokenizer was not recognized". The fine-tune does not touch
+    the vocabulary, so the base's untouched files are the correct ones.
+    """
+    from huggingface_hub import snapshot_download
+
+    source = Path(model)
+    if not source.is_dir():
+        source = Path(snapshot_download(model, allow_patterns=list(VOCAB_FILES)))
+    staged = []
+    for name in VOCAB_FILES:
+        if (source / name).exists():
+            shutil.copy(source / name, target / name)
+            staged.append(name)
+    return staged
+
+
+def merge_and_export(args) -> Path:
+    """Merge the adapter into a fresh fp16 base, convert to GGUF, quantise.
+
+    The model that just trained is 4-bit, and merging into it yields quantised
+    weights that convert_hf_to_gguf cannot read. Merging the saved adapter into
+    an fp16 base also keeps the quantisation noise out of the merged weights.
+    """
+    import torch
+    from peft import PeftModel
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    adapter_dir = Path("work") / args.output / "adapter-last"
+    if not (adapter_dir / "adapter_config.json").exists():
+        raise SystemExit(f"no adapter at {adapter_dir}; train before merging")
+
+    tokenizer = AutoTokenizer.from_pretrained(str(adapter_dir), trust_remote_code=True)
+    base = AutoModelForCausalLM.from_pretrained(
+        args.model, torch_dtype=torch.float16, device_map={"": "cpu"}, trust_remote_code=True
+    )
+    merged = PeftModel.from_pretrained(base, str(adapter_dir)).merge_and_unload()
     merged_dir = Path("work") / f"{args.output}-merged"
     merged.save_pretrained(str(merged_dir), safe_serialization=True)
     tokenizer.save_pretrained(str(merged_dir))
+    print(f"[merge] staged base tokenizer files: {stage_base_tokenizer(args.model, merged_dir)}")
+    del merged, base
 
     llama_cpp = Path(os.environ.get("LLAMA_CPP_DIR", "llama.cpp"))
     quantize = build_llama_cpp(llama_cpp)
@@ -389,7 +463,6 @@ def merge_and_export(args, model, tokenizer) -> Path:
         print("[gguf] llama-quantize not built; keeping f16 output")
         final = f16
     print(f"[gguf] {final} ({final.stat().st_size / 1e9:.2f} GB)")
-    del merged, model
     torch.cuda.empty_cache()
     return final
 
@@ -448,7 +521,8 @@ def main(argv: list[str] | None = None) -> int:
     r2_upload_dir(client, bucket, f"models/{args.output}/adapter-last", adapter_dir)
 
     if args.full_merge:
-        gguf = merge_and_export(args, model, tokenizer)
+        del model, trainer  # release the 4-bit copy before loading fp16
+        gguf = merge_and_export(args)
         publish_model(args, gguf)
     print("[done] adapter saved; serve it with ml/serve/hf-space or a Kaggle GPU tunnel")
     return 0
