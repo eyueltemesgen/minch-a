@@ -302,11 +302,13 @@ prefix of the full rendering, so tokenising both and masking the overlap is
 exact. Context is 2048 because the longest row is 1663 tokens; at 1024 eighty
 answers were cut in half.
 
-Kaggle needs `-DCMAKE_EXE_LINKER_FLAGS="-L/usr/local/cuda/lib64/stubs -lcuda"`
-on any llama.cpp cmake configure, otherwise CMake cannot resolve
-`CUDA::cuda_driver` and the build silently degrades to CPU. Both cells get this
-from `cuda_linker_flags()`, which returns nothing when the stubs are absent so
-CPU-only hosts still link.
+A CUDA llama.cpp configure on Kaggle needs
+`-DCMAKE_EXE_LINKER_FLAGS="-L/usr/local/cuda/lib64/stubs -lcuda"`, otherwise
+CMake cannot resolve `CUDA::cuda_driver` and the build silently degrades to CPU.
+Those flags are only valid next to `-DGGML_CUDA=ON`. `build_llama_cpp()` builds
+the quantiser CPU-only by default and takes `cuda=True` to opt in, because
+`-lcuda` in a `GGML_CUDA=OFF` configure fails at compiler detection with
+`/usr/bin/ld: cannot find -lcuda` (Kaggle ships the driver only as a stub).
 
 The chat route answers from the knowledge packs only when no provider is
 configured; a reachable model always writes the answer, with the matched

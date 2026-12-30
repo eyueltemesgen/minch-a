@@ -156,10 +156,15 @@ CUDA_STUBS = Path("/usr/local/cuda/lib64/stubs")
 
 
 def cuda_linker_flags() -> list[str]:
-    """Kaggle has the CUDA toolkit but no libcuda.so in the default link path.
+    """Linker flags for a CUDA-enabled llama.cpp build on Kaggle.
 
-    Pointing the linker at the driver stubs is what lets CMake resolve
-    CUDA::cuda_driver instead of failing the CUDA build and falling back to CPU.
+    Only valid next to ``-DGGML_CUDA=ON``: Kaggle ships the CUDA toolkit but no
+    ``libcuda.so`` on the default link path, so CMake cannot resolve
+    ``CUDA::cuda_driver`` without the driver stubs.
+
+    Never pass these to a CPU-only build. ``-lcuda`` is then requested for a
+    target that has no CUDA objects, and configure dies with
+    ``/usr/bin/ld: cannot find -lcuda``.
     """
     if not CUDA_STUBS.exists():
         return []
@@ -185,8 +190,13 @@ def find_cmake() -> str:
     raise SystemExit("cmake is not available; install it and rerun")
 
 
-def build_llama_cpp(directory: Path) -> Path:
-    """Clone llama.cpp and build llama-quantize; returns the binary path."""
+def build_llama_cpp(directory: Path, cuda: bool = False) -> Path:
+    """Clone llama.cpp and build llama-quantize; returns the binary path.
+
+    Quantising a GGUF is CPU work, so the default build is CPU-only and takes no
+    CUDA linker flags. A CUDA build is opt-in and is the only case that gets the
+    stub flags from :func:`cuda_linker_flags`.
+    """
     binary = directory / "build" / "bin" / "llama-quantize"
     if binary.exists():
         print(f"[build] reusing {binary}")
@@ -197,12 +207,17 @@ def build_llama_cpp(directory: Path) -> Path:
             check=True,
         )
     cmake = find_cmake()
-    subprocess.run(
-        [cmake, "-B", str(directory / "build"), "-DCMAKE_BUILD_TYPE=Release", "-DLLAMA_CURL=OFF",
-         "-DGGML_CUDA=OFF", *cuda_linker_flags()],
-        cwd=str(directory),
-        check=True,
-    )
+    configure = [
+        cmake,
+        "-B", str(directory / "build"),
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DLLAMA_CURL=OFF",
+    ]
+    if cuda:
+        configure += ["-DGGML_CUDA=ON", *cuda_linker_flags()]
+    else:
+        configure += ["-DGGML_CUDA=OFF"]
+    subprocess.run(configure, cwd=str(directory), check=True)
     subprocess.run(
         [cmake, "--build", str(directory / "build"), "--target", "llama-quantize", "-j", str(os.cpu_count() or 4)],
         cwd=str(directory),

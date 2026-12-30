@@ -6,11 +6,13 @@
 #
 # The trainer masks prompt tokens and keeps the context at 1024: the longest row
 # in the 5,000-row set is 473 characters (~240 tokens), so nothing is cut and
-# attention costs a quarter of what 2048 would. It builds llama-quantize with
-# -DCMAKE_EXE_LINKER_FLAGS="-L/usr/local/cuda/lib64/stubs -lcuda" so CMake finds
-# CUDA::cuda_driver on Kaggle instead of failing over to the CPU backend.
+# attention costs a quarter of what 2048 would. llama-quantize is built CPU-only
+# (-DGGML_CUDA=OFF, no -lcuda): quantising needs no GPU, and asking for one made
+# the linker fail with "/usr/bin/ld: cannot find -lcuda" because Kaggle ships the
+# CUDA driver only as a stub.
 
 import importlib
+import inspect
 import os
 import subprocess
 import sys
@@ -108,18 +110,25 @@ import ml.train_qlora as trainer  # noqa: E402
 absent = [n for n in ("build_llama_cpp", "build_training_arguments", "cuda_linker_flags") if not hasattr(trainer, n)]
 if absent:
     raise SystemExit(f"{trainer.__file__} at {head} lacks {absent}; REF={REF} is not a commit that carries them")
-from ml.train_qlora import build_llama_cpp, build_training_arguments, cuda_linker_flags  # noqa: E402
+from ml.train_qlora import build_llama_cpp, build_training_arguments  # noqa: E402
+
+# The CPU-only quantiser build is the fix for "cannot find -lcuda"; a trainer
+# from an older ref still links -lcuda into a GGML_CUDA=OFF configure, so refuse
+# to spend an hour training on top of it.
+if "cuda" not in inspect.signature(build_llama_cpp).parameters:
+    raise SystemExit(
+        f"{trainer.__file__} at {head} predates the CPU-only llama-quantize build; "
+        "REF must point at the commit that fixed -lcuda"
+    )
 
 print(f"[code] {trainer.__file__} | transformers {transformers.__version__} | "
       f"TrainingArguments go through {build_training_arguments.__name__}", flush=True)
 
-# 2. llama.cpp for the GGUF step. Building here surfaces a broken toolchain
-# before an hour of training, and prints the linker flags in the log.
-flags = cuda_linker_flags()
-print("[build] llama.cpp linker flags:", flags or "(no CUDA stubs here; CPU link)", flush=True)
+# 2. llama.cpp for the GGUF step. The quantiser is CPU work: no CUDA, no -lcuda.
+# Building here surfaces a broken toolchain before an hour of training.
 os.environ["LLAMA_CPP_DIR"] = LLAMA_DIR
 quantize = build_llama_cpp(Path(LLAMA_DIR))
-print("[build]", quantize, flush=True)
+print("[build]", quantize, "(CPU-only llama-quantize)", flush=True)
 
 # 3. R2 carries checkpoints, the GGUF and models/latest.json. Without it the run
 # still trains, but the artefact stays in /kaggle/working and dies with it.
