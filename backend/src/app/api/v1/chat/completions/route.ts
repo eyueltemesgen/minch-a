@@ -245,7 +245,7 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   const quota = await consumeQuota(record);
   if (!quota.allowed) {
-    void recordRequestLog({
+    await recordRequestLog({
       apiKeyId: record.id,
       accountId: record.accountId,
       model: body.model,
@@ -282,8 +282,8 @@ export async function POST(request: NextRequest): Promise<Response> {
     completionTokens?: number;
     errorCode?: string | null;
     streamed?: boolean;
-  }): void => {
-    void recordRequestLog({
+  }): Promise<void> =>
+    recordRequestLog({
       apiKeyId: record.id,
       accountId: record.accountId,
       model,
@@ -297,14 +297,13 @@ export async function POST(request: NextRequest): Promise<Response> {
       streamed: input.streamed ?? body.stream,
       errorCode: input.errorCode ?? null,
     });
-  };
 
   const answerLanguage = hits[0]?.language ?? language;
   // A partial hit is not an answer: same coverage/key-term bar as /api/chat.
   const smallTalk = isSmallTalk(userText);
   const confident =
     !smallTalk && hits.length > 0 && (hits[0]?.coverage ?? 0) >= 0.6 && hits[0]?.keyMatched === true;
-  const offline = (reason: string, suggestions: TopicSuggestion[] = []): Response => {
+  const offline = async (reason: string, suggestions: TopicSuggestion[] = []): Promise<Response> => {
     const content = confident
       ? answerLanguage === language
         ? buildKnowledgeAnswer(hits)
@@ -313,13 +312,13 @@ export async function POST(request: NextRequest): Promise<Response> {
     // A provider outage is logged as 503 even though the caller receives a
     // usable offline answer: the error rate must reflect the outage.
     const degraded = reason === "provider_unavailable";
-    logRequest({
+    await logRequest({
       status: degraded ? 503 : 200,
       provider: OFFLINE_PROVIDER,
       errorCode: degraded ? "provider_unavailable" : null,
     });
     if (!body.stream) {
-      void recordUsage(record, { knowledgeHits: hits.length });
+      await recordUsage(record, { knowledgeHits: hits.length });
       return NextResponse.json(
         completionPayload({
           id,
@@ -407,7 +406,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         knowledgeHits: hits.length,
         computeCalls: 1,
       });
-      logRequest({
+      await logRequest({
         status: 200,
         provider: result.provider.id,
         promptTokens: result.usage?.promptTokens,
@@ -496,7 +495,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       knowledgeHits: hits.length,
       computeCalls: 1,
     });
-    logRequest({
+    await logRequest({
       status: 200,
       provider: providerSeen || "self-hosted",
       promptTokens: usage.promptTokens,
