@@ -250,7 +250,9 @@ at any third-party API:
 
 The deploy must run from the **repository root**: the Vercel project's Root
 Directory is `backend`, so deploying from `backend/` fails with "Root Directory
-backend does not exist". A dead Kaggle session degrades latency, never
+backend does not exist". The team slug is `novexa4`; `npm i -g vercel` fails with
+EACCES here, so install it under `/tmp` (`npm i vercel` in a scratch dir) and call
+`node_modules/.bin/vercel deploy --prod --yes --archive=tgz --scope novexa4`. A dead Kaggle session degrades latency, never
 availability: re-run the cell, the hostname is unchanged, and Vercel needs no
 edit.
 
@@ -305,4 +307,5 @@ Checkpoints live under `models/minch-ai-v1/checkpoints/` and
 snapshot is never picked up by accident, but clear both prefixes before a run
 that must start at step 1; a running Kaggle session re-uploads them every
 thirty minutes.
+
 
