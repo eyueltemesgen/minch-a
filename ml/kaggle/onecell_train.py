@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 REPO = "https://github.com/eyueltemesgen/minch-a"
-REF = "10ef4811accb1462d374bd74f52021a6c75bcfd4"
+REF = "0546c0b"
 WORK = os.environ.get("MINCH_WORK", "/kaggle/working")
 SRC = f"{WORK}/minch-a"
 LLAMA_DIR = f"{WORK}/llama.cpp"
