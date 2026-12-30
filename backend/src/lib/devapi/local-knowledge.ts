@@ -39,19 +39,29 @@ const MAX_CONTENT_PER_HIT = 1200;
  * languages, and left in place they dilute the score of the words that do.
  */
 const STOPWORDS = new Set([
-  // English
+  // English. "you" belongs here: "Who are you?" reduced to ["you"] and matched
+  // a Sesame Street article with full title coverage.
   "the", "and", "for", "what", "who", "when", "where", "how", "why", "is", "are",
   "of", "to", "in", "on", "a", "an", "do", "does", "with", "about", "tell", "me",
+  "you", "your", "yours", "i", "my", "mine", "we", "our", "us", "they", "them",
+  "their", "he", "she", "his", "her", "it", "its", "this", "that", "these", "those",
+  "there", "here", "can", "could", "should", "would", "will", "shall", "may",
+  "might", "must", "be", "been", "being", "am", "was", "were", "has", "have",
+  "did", "done", "not", "no", "yes", "hi", "hello", "hey", "please", "thanks",
+  "thank", "minch", "ai", "assistant",
   // Amharic
   "ምን", "ምንድን", "ማን", "ነው", "ናት", "ናቸው", "የት", "ወዴት", "መቼ", "ለምን", "እንዴት", "ስንት",
   "እነማን", "ይህ", "ይህች", "ያ", "ይህን", "እና", "ወይም", "ግን", "እባክህ", "እባክሽ", "እባክዎ", "ስለ",
+  "ስምህ", "ስምሽ", "ስሜ", "አንተ", "አንቺ", "እርስዎ", "እኔ",
   "እንደ", "ነኝ", "ነህ", "ነሽ", "አለ", "አለች", "አሉ", "ምነው", "እንዳችሁ",
+  // Tigrinya
+  "መን", "ሽምካ", "ሽምኪ", "ኢኻ", "ኢኺ",
   // Afaan Oromoo (apostrophes are stripped before lookup, so keep both forms)
   "maal", "maali", "maaliif", "fa'a", "faa", "eenyu", "eessa", "yoom", "akkam",
   "akkamitti", "meeqa", "kana", "sana", "fi", "yookaan", "garuu", "waa'ee", "waaee",
   "keessa", "irra", "jira", "ta'a", "taa", "kan", "isa", "isheen", "ani", "ati",
+  "maqaa", "maqaan", "kee",
   "nuti", "isaan", "hin", "miti", "jedhu", "jedha", "of",
-  // Tigrinya
   "እንታይ", "መን", "ኣበይ", "መዓስ", "ስለምንታይ", "ከመይ", "ክንደይ", "እዚ", "እቲ", "እዛ", "እዞም",
   "እዩ", "እያ", "እዮም", "እየን", "ናብ", "ካብ", "ኣብ", "ምስ", "ወይ", "ብዛዕባ", "ውሽጢ", "ላዕሊ",
 ]);

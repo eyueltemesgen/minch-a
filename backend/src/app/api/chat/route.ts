@@ -158,18 +158,20 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
   const answerLanguage = localHits[0]?.language ?? queryLanguage;
   const offlineAnswer = (): string => {
-    // No model and nothing relevant: answer "I could not reach the model"
-    // rather than dumping passages that share a single word with the question.
-    if (localHits.length === 0 || !relevant) {
-      // Still answer "who are you?" without a model; it needs no retrieval.
+    // A configured-but-unreachable model is an outage, not an invitation to
+    // quote a pack: answer the identity question or return nothing so the
+    // caller reports the failure. Only a build with no provider at all is
+    // meant to answer from the packs.
+    if (localHits.length === 0 || !relevant || hasProvider) {
       return identityPrefix;
     }
     const body = buildKnowledgeAnswer(localHits.slice(0, 2));
     // Never switch languages silently: say where the answer came from.
-    if (answerLanguage === queryLanguage) {
-      return body;
-    }
-    return `${buildCrossLanguageNote(queryLanguage, answerLanguage)}\n\n${body}`;
+    const text =
+      answerLanguage === queryLanguage
+        ? body
+        : `${buildCrossLanguageNote(queryLanguage, answerLanguage)}\n\n${body}`;
+    return [identityPrefix, text].filter(Boolean).join("\n\n");
   };
   const env = getEnv();
   const hasProvider = buildProviderConfigs().length > 0;

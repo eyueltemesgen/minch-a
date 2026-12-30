@@ -89,6 +89,20 @@ test("scoreEntry weights title and keywords above body text", () => {
   assert.equal(scoreEntry(ENGLISH, []), 0);
 });
 
+test("a pronoun-only question retrieves nothing", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "minch-kb-"));
+  await writeFile(
+    join(dir, "packs.jsonl"),
+    `${JSON.stringify({ ...ENGLISH, id: "sesame", title: "Sesame Street theme", content: "Can you tell me how to get to Sesame Street? You can, the song says, and you will find it." })}\n`,
+    "utf8",
+  );
+  process.env.MINCH_BUILTIN_KNOWLEDGE_DIR = dir;
+  resetKnowledgeCache();
+
+  const hits = await searchLocalKnowledge("Who are you?", { language: "en" });
+  assert.equal(hits.length, 0, `pronoun matched: ${hits.map((hit) => hit.title).join(", ")}`);
+});
+
 test("searchLocalKnowledge matches a differently spelled Oromo question", async () => {
   const dir = await mkdtemp(join(tmpdir(), "minch-kb-"));
   await writeFile(join(dir, "packs.jsonl"), `${JSON.stringify(OROMO)}\n`, "utf8");
