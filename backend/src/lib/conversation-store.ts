@@ -168,6 +168,11 @@ export interface FeedbackInput {
   rating: "up" | "down";
   language: UiLanguage;
   comment?: string;
+  /** Sent by the web client; recovered from the conversation when absent. */
+  promptText?: string;
+  responseText?: string;
+  model?: string;
+  provider?: string;
 }
 
 /** Stores a thumbs up/down pair for future preference (DPO) training. */
@@ -184,14 +189,43 @@ export async function storeFeedback(input: FeedbackInput): Promise<{ stored: boo
     if (!conversation) return { stored: false };
 
     let messageId = input.messageId;
+    let promptText = input.promptText?.slice(0, 8000);
+    let responseText = input.responseText?.slice(0, 8000);
+    let model = input.model;
+    let provider = input.provider;
+
     if (messageId) {
       const message = await withTimeout(
         prisma.message.findFirst({
           where: { id: messageId, conversationId: input.conversationId },
-          select: { id: true },
+          select: { id: true, role: true, content: true, model: true, provider: true, createdAt: true },
         }),
       );
-      if (!message) messageId = undefined;
+      if (!message) {
+        messageId = undefined;
+      } else {
+        // The rated message is the answer; the prompt is the user turn just
+        // before it. Snapshot both so the training pair cannot drift later.
+        if (!responseText && message.role === "ASSISTANT") {
+          responseText = message.content.slice(0, 8000);
+        }
+        model = model ?? message.model ?? undefined;
+        provider = provider ?? message.provider ?? undefined;
+        if (!promptText) {
+          const question = await withTimeout(
+            prisma.message.findFirst({
+              where: {
+                conversationId: input.conversationId,
+                role: "USER",
+                createdAt: { lte: message.createdAt },
+              },
+              orderBy: { createdAt: "desc" },
+              select: { content: true },
+            }),
+          );
+          promptText = question?.content.slice(0, 8000);
+        }
+      }
     }
 
     const feedback = await withTimeout(
@@ -203,6 +237,10 @@ export async function storeFeedback(input: FeedbackInput): Promise<{ stored: boo
           language: toDbLanguage(input.language),
           rating: input.rating === "up" ? "UP" : "DOWN",
           comment: input.comment?.slice(0, 2000),
+          promptText,
+          responseText,
+          model: model?.slice(0, 120),
+          provider: provider?.slice(0, 40),
         },
       }),
     );

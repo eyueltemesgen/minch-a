@@ -17,6 +17,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateApiKey, consumeQuota, recordUsage } from "@/lib/devapi/keys";
+import { recordRequestLog } from "@/lib/devapi/usage-log";
 import {
   buildCrossLanguageNote,
   buildNoMatchAnswer,
@@ -202,6 +203,7 @@ function sseStream(
 }
 
 export async function POST(request: NextRequest): Promise<Response> {
+  const startedAt = Date.now();
   const header = request.headers.get("authorization") ?? "";
   const rawKey = /^Bearer\s+(.+)$/i.exec(header.trim())?.[1]?.trim() ?? "";
   if (!rawKey) {
@@ -243,6 +245,15 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   const quota = await consumeQuota(record);
   if (!quota.allowed) {
+    void recordRequestLog({
+      apiKeyId: record.id,
+      accountId: record.accountId,
+      model: body.model,
+      provider: "none",
+      latencyMs: Date.now() - startedAt,
+      status: 429,
+      errorCode: "quota_exceeded",
+    });
     return NextResponse.json(
       {
         error: {
@@ -264,6 +275,29 @@ export async function POST(request: NextRequest): Promise<Response> {
   const created = Math.floor(Date.now() / 1000);
   const model = body.model;
   const maxTokens = Math.min(body.max_tokens ?? 1024, plan.maxTokensPerRequest);
+  const logRequest = (input: {
+    status: number;
+    provider: string;
+    promptTokens?: number;
+    completionTokens?: number;
+    errorCode?: string | null;
+    streamed?: boolean;
+  }): void => {
+    void recordRequestLog({
+      apiKeyId: record.id,
+      accountId: record.accountId,
+      model,
+      provider: input.provider,
+      language,
+      promptTokens: input.promptTokens ?? 0,
+      completionTokens: input.completionTokens ?? 0,
+      latencyMs: Date.now() - startedAt,
+      status: input.status,
+      knowledgeHit: hits.length > 0,
+      streamed: input.streamed ?? body.stream,
+      errorCode: input.errorCode ?? null,
+    });
+  };
 
   const answerLanguage = hits[0]?.language ?? language;
   // A partial hit is not an answer: same coverage/key-term bar as /api/chat.
@@ -276,6 +310,14 @@ export async function POST(request: NextRequest): Promise<Response> {
         ? buildKnowledgeAnswer(hits)
         : `${buildCrossLanguageNote(language, answerLanguage)}\n\n${buildKnowledgeAnswer(hits)}`
       : buildNoMatchAnswer(language, suggestions);
+    // A provider outage is logged as 503 even though the caller receives a
+    // usable offline answer: the error rate must reflect the outage.
+    const degraded = reason === "provider_unavailable";
+    logRequest({
+      status: degraded ? 503 : 200,
+      provider: OFFLINE_PROVIDER,
+      errorCode: degraded ? "provider_unavailable" : null,
+    });
     if (!body.stream) {
       void recordUsage(record, { knowledgeHits: hits.length });
       return NextResponse.json(
@@ -365,6 +407,12 @@ export async function POST(request: NextRequest): Promise<Response> {
         knowledgeHits: hits.length,
         computeCalls: 1,
       });
+      logRequest({
+        status: 200,
+        provider: result.provider.id,
+        promptTokens: result.usage?.promptTokens,
+        completionTokens: result.usage?.completionTokens,
+      });
       return NextResponse.json(
         completionPayload({
           id,
@@ -389,11 +437,13 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   let usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+  let providerSeen = "";
 
   async function* modelChunks(): AsyncGenerator<string> {
     yield sseData(chunkPayload({ id, created, model, delta: { role: "assistant" }, finishReason: null }));
     try {
       for await (const chunk of streamChat(generation, hint)) {
+        providerSeen = chunk.provider.id;
         if (chunk.delta.usage) {
           usage = chunk.delta.usage;
         }
@@ -446,6 +496,25 @@ export async function POST(request: NextRequest): Promise<Response> {
       knowledgeHits: hits.length,
       computeCalls: 1,
     });
+    logRequest({
+      status: 200,
+      provider: providerSeen || "self-hosted",
+      promptTokens: usage.promptTokens,
+      completionTokens: usage.completionTokens,
+    });
+  });
+}
+
+/** CORS preflight, so a browser app on any origin can call the API. */
+export async function OPTIONS(): Promise<Response> {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Max-Age": "86400",
+    },
   });
 }
 

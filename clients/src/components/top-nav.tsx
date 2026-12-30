@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 import { LANGUAGE_OPTIONS, MODEL_OPTIONS, type Dictionary } from "@/lib/i18n";
@@ -162,6 +163,13 @@ export function TopNav({
         >
           <Icon name="tune" size={17} />
         </button>
+        <Link
+          href="/developers"
+          className="hidden rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-muted transition hover:border-gold hover:text-ink sm:block"
+          title="API keys, docs and playground"
+        >
+          API
+        </Link>
       </div>
     </header>
   );

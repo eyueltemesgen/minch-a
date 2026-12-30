@@ -9,6 +9,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { secureEquals } from "@/lib/admin-auth";
 import { databaseConfigured, prisma } from "@/lib/prisma";
+import { monthlyTokensForKey } from "./usage-log";
 import { getPlan, type PlanId } from "./plans";
 
 export const KEY_PREFIX = "minch_live_";
@@ -20,6 +21,9 @@ export interface ApiKeyRecord {
   label: string;
   prefix: string;
   source: "database" | "static";
+  /** Per-key overrides set by an admin; null falls back to the plan. */
+  dailyRequestLimit?: number | null;
+  monthlyTokenQuota?: number | null;
 }
 
 export interface QuotaDecision {
@@ -82,18 +86,33 @@ export async function authenticateApiKey(raw: string): Promise<ApiKeyRecord | nu
   try {
     const record = await prisma.apiKey.findUnique({
       where: { keyHash: hashApiKey(trimmed) },
-      select: { id: true, plan: true, accountId: true, label: true, prefix: true, revokedAt: true },
+      select: {
+        id: true,
+        plan: true,
+        accountId: true,
+        label: true,
+        prefix: true,
+        revokedAt: true,
+        suspendedAt: true,
+        dailyRequestLimit: true,
+        monthlyTokenQuota: true,
+        account: { select: { plan: true, suspendedAt: true, monthlyTokenQuota: true } },
+      },
     });
-    if (!record || record.revokedAt) {
+    if (!record || record.revokedAt || record.suspendedAt || record.account?.suspendedAt) {
       return null;
     }
     return {
+      // The account's plan wins: changing a customer's tier must not require
+      // touching every key they own.
+      plan: getPlan(record.account?.plan ?? record.plan).id,
       id: record.id,
-      plan: getPlan(record.plan).id,
       accountId: record.accountId,
       label: record.label ?? "API key",
       prefix: record.prefix,
       source: "database",
+      dailyRequestLimit: record.dailyRequestLimit,
+      monthlyTokenQuota: record.monthlyTokenQuota ?? record.account?.monthlyTokenQuota ?? null,
     };
   } catch (error) {
     console.error("[minch] api key lookup failed:", error);
@@ -140,7 +159,23 @@ export interface UsageDelta {
 /** Increments counters, then reports whether the caller is still within quota. */
 export async function consumeQuota(record: ApiKeyRecord, delta: UsageDelta = {}): Promise<QuotaDecision> {
   const plan = getPlan(record.plan);
+  const dailyLimit = record.dailyRequestLimit ?? plan.dailyRequests;
   const increment = { requests: delta.requests ?? 1, ...delta };
+
+  if (record.source === "database" && record.monthlyTokenQuota) {
+    const spent = await monthlyTokensForKey(record.id);
+    if (spent >= record.monthlyTokenQuota) {
+      return {
+        allowed: false,
+        plan: record.plan,
+        used: spent,
+        limit: record.monthlyTokenQuota,
+        remaining: 0,
+        resetsAt: nextMonthStart(),
+        reason: `Monthly token quota (${record.monthlyTokenQuota}) reached. Top up to continue.`,
+      };
+    }
+  }
 
   if (record.source === "database" && databaseConfigured) {
     try {
@@ -162,7 +197,13 @@ export async function consumeQuota(record: ApiKeyRecord, delta: UsageDelta = {})
           computeCalls: { increment: increment.computeCalls ?? 0 },
         },
       });
-      return quotaFromCount(record.plan, row.requests, plan.dailyRequests);
+      await prisma.apiKey
+        .update({
+          where: { id: record.id },
+          data: { requestsTotal: { increment: increment.requests }, lastUsedAt: new Date() },
+        })
+        .catch(() => undefined);
+      return quotaFromCount(record.plan, row.requests, dailyLimit);
     } catch (error) {
       console.error("[minch] usage write failed, falling back to memory:", error);
     }
@@ -173,7 +214,11 @@ export async function consumeQuota(record: ApiKeyRecord, delta: UsageDelta = {})
   row.tokens += increment.tokens ?? 0;
   row.knowledgeHits += increment.knowledgeHits ?? 0;
   row.computeCalls += increment.computeCalls ?? 0;
-  return quotaFromCount(record.plan, row.requests, plan.dailyRequests);
+  return quotaFromCount(record.plan, row.requests, dailyLimit);
+}
+
+function nextMonthStart(now: Date = new Date()): string {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
 }
 
 function quotaFromCount(planId: PlanId, used: number, limit: number): QuotaDecision {
@@ -215,7 +260,10 @@ export async function recordUsage(record: ApiKeyRecord, delta: UsageDelta): Prom
       },
     });
     await prisma.apiKey
-      .update({ where: { id: record.id }, data: { lastUsedAt: new Date() } })
+      .update({
+        where: { id: record.id },
+        data: { lastUsedAt: new Date(), tokensTotal: { increment: delta.tokens ?? 0 } },
+      })
       .catch(() => undefined);
   } catch (error) {
     console.error("[minch] usage update failed:", error);

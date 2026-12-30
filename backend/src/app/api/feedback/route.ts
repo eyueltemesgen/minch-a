@@ -15,6 +15,10 @@ const feedbackSchema = z.object({
   rating: z.enum(["up", "down"]),
   language: z.enum(UI_LANGUAGES).default("auto"),
   comment: z.string().trim().max(2000).optional(),
+  promptText: z.string().max(8000).optional(),
+  responseText: z.string().max(8000).optional(),
+  model: z.string().max(120).optional(),
+  provider: z.string().max(40).optional(),
 });
 
 export async function POST(request: Request): Promise<NextResponse> {

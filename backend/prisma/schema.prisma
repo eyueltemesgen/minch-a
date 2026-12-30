@@ -85,14 +85,24 @@ model Message {
 }
 
 /// Thumbs up/down captured for building future preference (DPO) training pairs.
+/// The prompt and the answer are snapshotted here so the admin queue can export
+/// training pairs without walking the conversation graph, and so a later edit to
+/// a message cannot silently change a pair that was already approved.
 model Feedback {
   id             String         @id @default(uuid())
   conversationId String
   messageId      String?
   sessionId      String?
+  accountId      String?
   rating         FeedbackRating
   comment        String?        @db.VarChar(2000)
   language       Language       @default(AUTO)
+  promptText     String?
+  responseText   String?
+  model          String?        @db.VarChar(120)
+  provider       String?        @db.VarChar(40)
+  approved       Boolean        @default(false)
+  reviewedAt     DateTime?
   createdAt      DateTime       @default(now())
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -100,6 +110,7 @@ model Feedback {
 
   @@index([conversationId])
   @@index([rating, createdAt])
+  @@index([approved, rating, createdAt])
   @@map("feedback")
 }
 
@@ -138,30 +149,69 @@ model KnowledgeChunk {
 
 // --- Developer API -----------------------------------------------------------
 
+/// A developer or startup using the API. `role` is "user" or "admin"; the
+/// password is scrypt-hashed (salt and parameters stored alongside the digest),
+/// never plaintext. Credits are whole Ethiopian birr, deliberately an integer so
+/// a rounding error cannot create or destroy a santim.
 model DeveloperAccount {
-  id        String   @id @default(uuid())
-  email     String   @unique @db.VarChar(320)
-  name      String?  @db.VarChar(200)
-  plan      String   @default("free_beta") @db.VarChar(32)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id               String    @id @default(uuid())
+  email            String    @unique @db.VarChar(320)
+  name             String?   @db.VarChar(200)
+  passwordHash     String?   @db.VarChar(255)
+  role             String    @default("user") @db.VarChar(16)
+  plan             String    @default("free_beta") @db.VarChar(32)
+  creditsEtb       Int       @default(0)
+  monthlyTokenQuota Int?     @db.Integer
+  suspendedAt      DateTime?
+  lastLoginAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
-  keys ApiKey[]
+  keys         ApiKey[]
+  authSessions AuthSession[]
+  usageLogs    UsageLog[]
+
+  @@index([plan])
+  @@map("developer_accounts")
+}
+
+/// Browser login session. The cookie carries a random token; only its SHA-256
+/// hash is stored, so a database dump cannot be replayed as a login.
+model AuthSession {
+  id        String    @id @default(uuid())
+  accountId String
+  account   DeveloperAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique @db.VarChar(64)
+  userAgent String?   @db.VarChar(512)
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  @@index([accountId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
 }
 
 model ApiKey {
-  id         String    @id @default(uuid())
-  accountId  String?
-  account    DeveloperAccount? @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  label      String?   @db.VarChar(120)
-  prefix     String    @db.VarChar(24)
-  keyHash    String    @unique @db.VarChar(64)
-  plan       String    @default("free_beta") @db.VarChar(32)
-  createdAt  DateTime  @default(now())
-  lastUsedAt DateTime?
-  revokedAt  DateTime?
+  id                String    @id @default(uuid())
+  accountId         String?
+  account           DeveloperAccount? @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  label             String?   @db.VarChar(120)
+  prefix            String    @db.VarChar(24)
+  last4             String?   @db.VarChar(8)
+  keyHash           String    @unique @db.VarChar(64)
+  plan              String    @default("free_beta") @db.VarChar(32)
+  dailyRequestLimit Int?
+  monthlyTokenQuota Int?
+  requestsTotal     Int       @default(0)
+  tokensTotal       Int       @default(0)
+  createdAt         DateTime  @default(now())
+  lastUsedAt        DateTime?
+  suspendedAt       DateTime?
+  revokedAt         DateTime?
 
-  usage DailyUsage[]
+  usage     DailyUsage[]
+  usageLogs UsageLog[]
 
   @@index([accountId])
   @@index([revokedAt])
@@ -179,4 +229,32 @@ model DailyUsage {
 
   @@unique([apiKeyId, day])
   @@index([day])
+}
+
+/// One row per API call: answers "who called what, with which key, how long did
+/// it take and did it fail" without shipping a metrics vendor.
+model UsageLog {
+  id               String   @id @default(uuid())
+  apiKeyId         String?
+  apiKey           ApiKey?  @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  accountId        String?
+  account          DeveloperAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  model            String   @db.VarChar(120)
+  provider         String   @db.VarChar(40)
+  language         String   @default("auto") @db.VarChar(8)
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  totalTokens      Int      @default(0)
+  latencyMs        Int      @default(0)
+  status           Int      @default(200)
+  knowledgeHit     Boolean  @default(false)
+  streamed         Boolean  @default(false)
+  errorCode        String?  @db.VarChar(64)
+  createdAt        DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([apiKeyId, createdAt])
+  @@index([accountId, createdAt])
+  @@index([status, createdAt])
+  @@map("usage_logs")
 }

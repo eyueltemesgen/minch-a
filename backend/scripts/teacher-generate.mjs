@@ -23,7 +23,7 @@
  * and publishes each answer through POST /api/teach so it is live immediately.
  */
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { dirname } from "node:path";
 import { createHash } from "node:crypto";
 
 const args = process.argv.slice(2);

@@ -32,6 +32,7 @@ const EnvSchema = z.object({
   LOCAL_MODEL_ENDPOINTS: optionalString,
 
   MINCH_ADMIN_TOKEN: optionalString,
+  ADMIN_SECRET: optionalString,
   MINCH_BETA_KEYS: optionalString,
   MINCH_PUBLIC_BASE_URL: optionalString,
   MINCH_BUILTIN_KNOWLEDGE_DIR: optionalString,
