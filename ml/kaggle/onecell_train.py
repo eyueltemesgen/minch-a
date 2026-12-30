@@ -4,8 +4,9 @@
 # Paste the whole cell, pick GPU T4 x2 and Internet on, add the four R2 secrets,
 # then Run. Nothing leaves the session except the GGUF you publish yourself.
 #
-# The trainer masks prompt tokens, keeps the context at 2048 so no answer is cut
-# (the longest row is 1663 tokens), and builds llama-quantize with
+# The trainer masks prompt tokens and keeps the context at 1024: the longest row
+# in the 5,000-row set is 473 characters (~240 tokens), so nothing is cut and
+# attention costs a quarter of what 2048 would. It builds llama-quantize with
 # -DCMAKE_EXE_LINKER_FLAGS="-L/usr/local/cuda/lib64/stubs -lcuda" so CMake finds
 # CUDA::cuda_driver on Kaggle instead of failing over to the CPU backend.
 
@@ -22,7 +23,7 @@ SRC = f"{WORK}/minch-a"
 LLAMA_DIR = f"{WORK}/llama.cpp"
 DATA = "data/qlora-dataset.jsonl"
 EPOCHS = "2"
-MAX_SEQ = "2048"
+MAX_SEQ = "1024"
 GGUF_QUANT = "Q4_K_M"
 R2_KEYS = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
 
